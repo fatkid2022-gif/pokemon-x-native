@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <cstdio>
 
@@ -54,8 +55,10 @@ std::vector<uint8_t> Services::dsp_aac(System &system, const std::vector<uint8_t
         return message;
     }
     if (!dsp_.aac) dsp_.aac = std::make_shared<AacDecoder>();
+    static const bool trace = std::getenv("RUNTIME_AUDIO_TRACE") != nullptr;
     if (command != 1) {
         // initialize (a new stream), shut down and the rest succeed
+        if (trace) std::fprintf(stderr, "aac-control %llu command=%u\n", (unsigned long long)dsp_frames, command);
         if (command == 0) dsp_.aac->reset();
         put(message, 4, 0);
         return message;
@@ -69,6 +72,12 @@ std::vector<uint8_t> Services::dsp_aac(System &system, const std::vector<uint8_t
     std::vector<int16_t> channels[2];
     uint32_t rate = 0;
     if (!data || !dsp_.aac->decode(data, size, channels, rate)) return answer;
+    if (trace) {
+        uint32_t hash = 2166136261u;
+        for (size_t i = 0; i < size; i++) hash = (hash ^ data[i]) * 16777619u;
+        std::fprintf(stderr, "aac %llu src=%08x bytes=%u hash=%08x out=%08x,%08x n=%zu rate=%u\n",
+                     (unsigned long long)dsp_frames, source, size, hash, left, right, channels[0].size(), rate);
+    }
     // each channel's samples where it goes, the GPU's copy of that memory
     // left behind
     const uint32_t targets[2] = {left, right};
@@ -79,6 +88,7 @@ std::vector<uint8_t> Services::dsp_aac(System &system, const std::vector<uint8_t
         if (!to) continue;
         gpu_sync(system, system.memory.linear_base + (targets[c] - FCRAM), bytes);
         std::memcpy(to, channels[c].data(), bytes);
+        if (trace) audio.trace_aac_output(targets[c], uint32_t(channels[c].size()));
     }
     const uint32_t index = uint32_t(std::find(RATES, RATES + 9, rate) - RATES);
     put(answer, 8, index < 9 ? index : 0);

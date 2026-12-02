@@ -23,6 +23,9 @@ public:
     // one audio frame: takes what the game changed, plays, reports, mixes,
     // and adds the frame to output (stereo, interleaved)
     void tick(Memory &memory);
+    // Trace an AAC decode target so diagnostic output can identify music
+    // by sample provenance before the voices are mixed.
+    void trace_aac_output(uint32_t address, uint32_t samples);
     // what the speakers play, waiting for the frontend; a second at most
     std::vector<int16_t> output;
 
@@ -70,6 +73,10 @@ public:
 
 private:
     std::array<Voice, 24> voices_;
+    struct DecodeTarget { uint32_t address = 0, samples = 0; };
+    std::array<DecodeTarget, 64> decode_targets_{};
+    size_t next_decode_target_ = 0;
+    uint64_t trace_frame_ = 0;
     // the mixer
     float volume_[3]{};
     bool aux_[2]{};

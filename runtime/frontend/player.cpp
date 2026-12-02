@@ -298,7 +298,11 @@ void feed_sound(SDL_AudioStream *sound, std::vector<int16_t> &out, std::atomic<u
         static std::FILE *dump_file = dump_name ? std::fopen(dump_name, "wb") : nullptr;
         if (dump_file) std::fwrite(out.data(), 2, out.size(), dump_file), std::fflush(dump_file);
     }
-    if (!sound || out.empty()) return;
+    if (out.empty()) return;
+    if (!sound) {
+        out.clear();
+        return;
+    }
     const int bytes_per_host_second = int(AUDIO_RATE) * 4 * int(speed);
     const int target = bytes_per_host_second * (speed == 2 ? 100 : 60) / 1000;
     const int queued = std::max(0, SDL_GetAudioStreamQueued(sound));
@@ -804,6 +808,9 @@ int main(int argc, char **argv) {
         for (auto rate : frontend::SpeedControls::multipliers)
             if (std::string_view(env) == std::to_string(rate)) speed = rate;
     std::atomic<unsigned> requested_speed{speed};
+    // Test replays can also schedule speed changes as "vblank multiplier" rows.
+    const char *replay_speed_file = SDL_getenv("RUNTIME_PLAY_SPEED_INPUT");
+    std::atomic<unsigned> replay_speed_request{0};
     vulkan.fast_forward = speed != 1;
     auto speed_changed_at = std::chrono::steady_clock::time_point{};
     const uint64_t original_vblank_ticks = handlers.vblank_ticks.load(std::memory_order_relaxed);
@@ -847,17 +854,37 @@ int main(int argc, char **argv) {
         overlay.options = &session.decomp->options;
     }
     system.fast_sleep_ns = [](uint64_t nanos) { SDL_DelayNS(nanos); };
+    // Pokémon X's music streams and sound effects advance with the DSP's
+    // sample clock. Clock it separately from the accelerated game.
+    handlers.realtime_audio = session.exheader.program_id == 0x0004000000055D00ull;
     std::thread game([&] {
         unsigned game_speed = 1;
+        unsigned audio_multiplier = 1;
         AudioPacing audio_pacing;
         auto stats_at = std::chrono::steady_clock::now();
         uint64_t stats_blanks = 0;
         const bool tell_speed = SDL_getenv("RUNTIME_SPEED_STATS") != nullptr;
+        std::ifstream replay_speed;
+        if (replay_speed_file) replay_speed.open(replay_speed_file);
+        uint64_t next_speed_blank = 0;
+        unsigned next_replay_speed = 0;
+        bool speed_pending = bool(replay_speed >> next_speed_blank >> next_replay_speed);
         system.run([&] {
             if (unsigned rate = requested_speed.load(std::memory_order_relaxed); rate != game_speed) {
                 system.set_clock_speed(rate);
-                audio_pacing.change_speed(sound, rate);
+                const unsigned next_audio_multiplier = rate <= 2 ? rate : 0;
+                const unsigned playback = handlers.realtime_audio && rate <= 4 ? 1 : next_audio_multiplier;
+                if (playback != audio_multiplier) {
+                    handlers.audio.output.clear();
+                    audio_pacing.change_speed(sound, playback);
+                    audio_multiplier = playback;
+                }
                 game_speed = rate;
+                if (tell_speed) {
+                    std::printf("speed change x%u, blank %llu, DSP frame %llu\n", game_speed,
+                                (unsigned long long)handlers.vblanks, (unsigned long long)handlers.dsp_frames);
+                    std::fflush(stdout);
+                }
             }
             {
                 std::lock_guard g(input_lock);
@@ -920,8 +947,13 @@ int main(int argc, char **argv) {
                 port_ui->blank(system.memory, handlers.vblanks);
             }
             handlers.tick(system);
+            while (speed_pending && handlers.vblanks >= next_speed_blank) {
+                if (next_replay_speed == 1 || next_replay_speed == 2 || next_replay_speed == 4 || next_replay_speed == 8)
+                    replay_speed_request.store(next_replay_speed, std::memory_order_relaxed);
+                speed_pending = bool(replay_speed >> next_speed_blank >> next_replay_speed);
+            }
             if (static const bool slow = SDL_getenv("RUNTIME_SLOW") != nullptr; slow) slow_take(system, handlers, async.get(), vulkan);
-            if (game_speed <= 2) feed_sound(sound, handlers.audio.output, tally.starved, game_speed, audio_pacing);
+            if (audio_multiplier) feed_sound(sound, handlers.audio.output, tally.starved, audio_multiplier, audio_pacing);
             else handlers.audio.output.clear();
             if (tell_speed) {
                 const auto at = std::chrono::steady_clock::now();
@@ -1018,6 +1050,13 @@ int main(int argc, char **argv) {
         SDL_Event event;
         int window_w = 0, window_h = 0; // in its points, for the touch controls
         SDL_GetWindowSize(window, &window_w, &window_h);
+        if (replay_speed_file) {
+            const unsigned rate = replay_speed_request.exchange(0, std::memory_order_relaxed);
+            if (rate && rate != speed) {
+                set_speed(rate);
+                waiting.clear();
+            }
+        }
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_EVENT_QUIT) quit = true;
             if (event.type == SDL_EVENT_GAMEPAD_ADDED && !gamepad) gamepad = SDL_OpenGamepad(event.gdevice.which);

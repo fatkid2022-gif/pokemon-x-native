@@ -98,6 +98,7 @@ public:
     Input input;
     // the sound the DSP made, for the frontend to play
     Audio audio;
+    bool realtime_audio = false; // keep the DSP at host speed during fast-forward
     // pictures the game handed the top screen, and vertical blanks
     uint64_t pictures = 0, vblanks = 0;
     // the DSP's audio frames made, and let go when more than a tenth of a
@@ -212,7 +213,7 @@ private:
 
     std::map<std::pair<std::string, uint32_t>, uint32_t> unimplemented_;
     // an audio frame of the DSP: 160 samples at 32728 Hz
-    static constexpr uint64_t DSP_FRAME_TICKS = CPU_CLOCK_HZ * 160 / 32728;
+    static constexpr uint64_t DSP_FRAME_TICKS = CPU_CLOCK_HZ * FRAME_SAMPLES / AUDIO_RATE;
 };
 
 } // namespace runtime

@@ -70,6 +70,8 @@ public:
 
     // the time, in CPU ticks: the host's clock since boot, or the virtual one
     uint64_t ticks() override;
+    // Host elapsed time sampled by ticks(), in the same CPU tick units.
+    uint64_t wall_ticks() const { return wall_ticks_; }
     // Called on the game thread. The guest clock stays continuous when its rate changes.
     void set_clock_speed(unsigned multiplier);
     // The frontend's short host wait, used only while fast-forwarding.

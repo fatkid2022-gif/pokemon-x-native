@@ -8,6 +8,8 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace runtime {
@@ -342,14 +344,37 @@ void write_status(Voice &v, Memory &m, uint32_t base) {
 
 } // namespace
 
+void Audio::trace_aac_output(uint32_t address, uint32_t samples) {
+    decode_targets_[next_decode_target_] = {address, samples};
+    next_decode_target_ = (next_decode_target_ + 1) % decode_targets_.size();
+}
+
 void Audio::tick(Memory &m) {
+    static const bool trace = std::getenv("RUNTIME_AUDIO_TRACE") != nullptr;
+    if (trace) ++trace_frame_;
     uint32_t read = current_region(m), write = 1 - read;
 
     // the voices
     std::array<QuadFrame, 3> mixes{};
     for (uint32_t i = 0; i < voices_.size(); i++) {
         Voice &v = voices_[i];
-        parse_config(v, m, CONFIGURATIONS + read * REGION + i * CONFIG_SIZE, COEFFICIENTS + read * REGION + i * COEFFICIENTS_SIZE);
+        const uint32_t config = CONFIGURATIONS + read * REGION + i * CONFIG_SIZE;
+        const uint32_t flags = trace ? m.read32(config) : 0;
+        parse_config(v, m, config, COEFFICIENTS + read * REGION + i * COEFFICIENTS_SIZE);
+        if (flags & (D_RESET | D_ENABLE | D_EMBEDDED | D_QUEUE | D_SYNC)) {
+            std::fprintf(stderr, "voice %llu %u flags=%08x sync=%u enabled=%u rate=%.3f mix=%.3f,%.3f/%.3f,%.3f/%.3f,%.3f\n",
+                         (unsigned long long)trace_frame_, i, flags, v.sync_count, unsigned(v.enabled), v.rate,
+                         v.gain[0][0], v.gain[0][1], v.gain[1][0], v.gain[1][1], v.gain[2][0], v.gain[2][1]);
+            for (const auto &b : v.queue) {
+                const bool aac = b.format == Format::Pcm16 && !b.stereo &&
+                    std::any_of(decode_targets_.begin(), decode_targets_.end(), [&](const DecodeTarget &target) {
+                        return target.address == b.address && target.samples == b.length;
+                    });
+                const char *source = aac ? "aac-stream" : b.format == Format::Adpcm ? "adpcm-sample" : "pcm";
+                std::fprintf(stderr, "buffer %llu %u id=%u len=%u source=%s loop=%u\n",
+                             (unsigned long long)trace_frame_, i, b.id, b.length, source, unsigned(b.looping));
+            }
+        }
         if (v.enabled) play_frame(v, m);
         mix_into(v, mixes);
         write_status(v, m, STATUSES + write * REGION + i * STATUS_SIZE);

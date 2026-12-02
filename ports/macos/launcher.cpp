@@ -774,7 +774,7 @@ private:
             }
             ImGui::EndTable();
         }
-        ImGui::TextColored(muted, "Répète le raccourci actif pour revenir à ×1. Le son reste actif à ×2.");
+        ImGui::TextColored(muted, "Répète le raccourci actif pour revenir à ×1. Son à vitesse normale en ×2 et ×4.");
         if (changed) store();
     }
 
