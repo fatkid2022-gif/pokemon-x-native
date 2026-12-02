@@ -1,0 +1,31 @@
+# Historique des versions
+
+## Windows
+
+### win-v1.0.0 · 2 décembre 2026 · stable
+
+- Première publication GitHub du build Windows x64 existant.
+- Rendu Vulkan avec 1080p et interpolation 30/60 FPS. Réglages du rendu et commandes reconfigurables.
+- Lanceur WPF avec icône du jeu et manette reconnue automatiquement.
+- Jusqu’à cinq profils nommés, affichage des parties utilisées et suppression par archivage.
+- Randomisation par partie avec choix des catégories, via Universal Pokémon Randomizer ZX.
+- Accélération ×2, ×4, ×8 avec raccourcis clavier et manette. Son maintenu à ×2.
+- Le ZIP prépare le jeu localement à partir du dump déchiffré.
+
+## macOS Apple Silicon
+
+### mac-v1.0.3 · 2 décembre 2026 · préversion
+
+- Coins transparents et arrondis dans le Dock, avec le visuel 3DS agrandi.
+- Même icône dans le lanceur et dans le jeu.
+- Paquet ARM64 et signature du bundle vérifiés depuis Windows. Démarrage et rendu à confirmer sur Mac physique.
+
+### mac-v1.0.2 · version de travail antérieure
+
+- Signature ad hoc de l’ensemble du bundle et préparation des dépendances ARM64.
+- Icône d’origine agrandie pour les grandes tailles.
+
+### mac-v1.0.1 · version de travail antérieure
+
+- Correction du lancement des sous-processus sur macOS et prise en compte des chemins contenant des espaces.
+- Lanceur ARM64 avec sélection du dump et compilation locale au premier lancement.

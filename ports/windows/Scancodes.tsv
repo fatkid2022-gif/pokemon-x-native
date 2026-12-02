@@ -1,0 +1,160 @@
+01	Escape
+02	1
+03	2
+04	3
+05	4
+06	5
+07	6
+08	7
+09	8
+0a	9
+0b	0
+0c	-
+0d	=
+0e	Backspace
+0f	Tab
+10	Q
+11	W
+12	E
+13	R
+14	T
+15	Y
+16	U
+17	I
+18	O
+19	P
+1a	[
+1b	]
+1c	Return
+1d	Left Ctrl
+1e	A
+1f	S
+20	D
+21	F
+22	G
+23	H
+24	J
+25	K
+26	L
+27	;
+28	'
+29	`
+2a	Left Shift
+2b	\
+2c	Z
+2d	X
+2e	C
+2f	V
+30	B
+31	N
+32	M
+33	,
+34	.
+35	/
+36	Right Shift
+37	Keypad *
+38	Left Alt
+39	Space
+3a	CapsLock
+3b	F1
+3c	F2
+3d	F3
+3e	F4
+3f	F5
+40	F6
+41	F7
+42	F8
+43	F9
+44	F10
+45	Numlock
+46	ScrollLock
+47	Keypad 7
+48	Keypad 8
+49	Keypad 9
+4a	Keypad -
+4b	Keypad 4
+4c	Keypad 5
+4d	Keypad 6
+4e	Keypad +
+4f	Keypad 1
+50	Keypad 2
+51	Keypad 3
+52	Keypad 0
+53	Keypad .
+56	NonUSBackslash
+57	F11
+58	F12
+59	Keypad =
+5c	International 6
+64	F13
+65	F14
+66	F15
+67	F16
+68	F17
+69	F18
+6a	F19
+6b	F20
+6c	F21
+6d	F22
+6e	F23
+70	International 2
+71	Language 2
+72	Language 1
+73	International 1
+76	F24
+77	Language 4
+78	Language 3
+79	International 4
+7b	International 5
+7d	International 3
+7e	Keypad ,
+87	Again
+88	Undo
+8a	Paste
+90	MediaTrackPrevious
+97	Cut
+98	Copy
+99	MediaTrackNext
+9c	Keypad Enter
+9d	Right Ctrl
+a0	Mute
+a2	MediaPlayPause
+a4	MediaStop
+ac	Eject
+ae	VolumeDown
+b0	VolumeUp
+b2	AC Home
+b5	Keypad /
+b7	PrintScreen
+b8	Right Alt
+bb	Help
+be	AC New
+bf	AC Open
+c0	AC Close
+c5	Numlock
+c6	Pause
+c7	Home
+c8	Up
+c9	PageUp
+cb	Left
+cd	Right
+cf	End
+d0	Down
+d1	PageDown
+d2	Insert
+d3	Delete
+d7	AC Save
+d8	AC Print
+db	Left GUI
+dc	Right GUI
+dd	Application
+de	Power
+df	Sleep
+e3	Wake
+e5	AC Search
+e6	AC Bookmarks
+e7	AC Refresh
+e8	AC Stop
+e9	AC Forward
+ea	AC Back
+ed	MediaSelect
