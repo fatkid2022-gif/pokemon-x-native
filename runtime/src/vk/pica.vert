@@ -2,6 +2,8 @@
 // The PICA's vertices, already shaded on the CPU: clip space to Vulkan's,
 // and the values the fragment shader takes.
 
+invariant gl_Position;
+
 layout(location = 0) in vec4 position;
 layout(location = 1) in vec4 quaternion;
 layout(location = 2) in vec4 color;

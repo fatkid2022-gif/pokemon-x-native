@@ -7,6 +7,9 @@
 // between the two. The same text is the frame of each program translated
 // to GLSL (translate.cpp): run() is swapped for the program's own.
 
+// Color and depth passes use separate pipelines for the same geometry.
+invariant gl_Position;
+
 // the registers the stages read (see impl.h, State)
 layout(std140, set = 0, binding = 0) uniform State {
     uvec4 regs[16];

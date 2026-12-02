@@ -42,6 +42,30 @@ void image_barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkIma
     vkCmdPipelineBarrier2(cmd, &di);
 }
 
+VkExtent2D surface_extent(const VkSurfaceCapabilitiesKHR &caps, VkExtent2D window) {
+    VkExtent2D extent = caps.currentExtent;
+    if (extent.width == UINT32_MAX) {
+        return {std::clamp(window.width, caps.minImageExtent.width, caps.maxImageExtent.width),
+                std::clamp(window.height, caps.minImageExtent.height, caps.maxImageExtent.height)};
+    }
+    // Some platforms report a rotated surface in display coordinates.
+    const bool turned = caps.currentTransform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR |
+                                                 VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_90_BIT_KHR |
+                                                 VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_270_BIT_KHR);
+    if (turned && (extent.width > extent.height) != (window.width > window.height))
+        std::swap(extent.width, extent.height);
+    return extent;
+}
+
+bool different_extent(VkExtent2D a, VkExtent2D b) {
+    return a.width != b.width || a.height != b.height;
+}
+
+VkSurfaceTransformFlagBitsKHR surface_transform(const VkSurfaceCapabilitiesKHR &caps) {
+    return (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
+                                                                           : caps.currentTransform;
+}
+
 } // namespace
 
 VulkanPresenter::VulkanPresenter(VulkanRenderer &renderer, const std::function<bool(VkInstance, VkSurfaceKHR *)> &make_surface)
@@ -291,27 +315,15 @@ bool VulkanPresenter::surface_changed() {
     return true;
 }
 
-bool VulkanPresenter::make_swapchain(const View &view) {
+bool VulkanPresenter::make_swapchain(const View &view, bool paced) {
     VulkanRenderer::Impl &d = *renderer_.impl_;
+    VkSurfaceCapabilitiesKHR caps{};
+    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d.physical, surface_, &caps) != VK_SUCCESS) return false;
+    const VkExtent2D window{view.width, view.height};
+    const VkExtent2D extent = surface_extent(caps, window);
+    if (!extent.width || !extent.height) return false; // minimized
     idle();
     drop_swapchain();
-    VkSurfaceCapabilitiesKHR caps;
-    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d.physical, surface_, &caps);
-    VkExtent2D extent = caps.currentExtent;
-    // a display turned a quarter (Android's phones, held across): drawn the
-    // window's way, the system turns it. Its extent comes the window's way
-    // round on Android (a Mali-G52's 1600x720), the display's own on others:
-    // whichever, the way the window lies
-    const bool turned = caps.currentTransform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR |
-                                                 VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_90_BIT_KHR |
-                                                 VK_SURFACE_TRANSFORM_HORIZONTAL_MIRROR_ROTATE_270_BIT_KHR);
-    if (turned && extent.width != 0xFFFFFFFF && (extent.width > extent.height) != (view.width > view.height))
-        std::swap(extent.width, extent.height);
-    if (extent.width == 0xFFFFFFFF) {
-        extent.width = std::clamp(view.width, caps.minImageExtent.width, caps.maxImageExtent.width);
-        extent.height = std::clamp(view.height, caps.minImageExtent.height, caps.maxImageExtent.height);
-    }
-    if (!extent.width || !extent.height) return false; // minimized
     // with vsync the refresh paces it; without, the newest frame each
     // refresh (mailbox) or at once (immediate)
     uint32_t count = 0;
@@ -330,8 +342,7 @@ bool VulkanPresenter::make_swapchain(const View &view) {
     if (const char *n__ = std::getenv("RUNTIME_SWAP_IMAGES")) ci.minImageCount = std::max(caps.minImageCount, uint32_t(std::atoi(n__)));
     // local: paced (vsync, present ids to wait for): as few images as the surface takes,
     // the fewer pictures queued for the display
-    paced_ = view.vsync && d.present_wait && !std::getenv("RUNTIME_SWAP_IMAGES");
-    if (paced_) ci.minImageCount = caps.minImageCount;
+    if (paced) ci.minImageCount = caps.minImageCount;
     present_id_ = 0;
     if (caps.maxImageCount) ci.minImageCount = std::min(ci.minImageCount, caps.maxImageCount);
     ci.imageFormat = format_;
@@ -339,8 +350,7 @@ bool VulkanPresenter::make_swapchain(const View &view) {
     ci.imageExtent = extent;
     ci.imageArrayLayers = 1;
     ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-    ci.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR
-                                                                                        : caps.currentTransform;
+    ci.preTransform = surface_transform(caps);
     // opaque where the surface takes it (Android's often take only inherit)
     ci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     for (VkCompositeAlphaFlagBitsKHR a : {VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
@@ -358,7 +368,10 @@ bool VulkanPresenter::make_swapchain(const View &view) {
         return false;
     }
     extent_ = extent;
+    window_extent_ = window;
+    transform_ = ci.preTransform;
     vsync_ = view.vsync;
+    paced_ = paced;
     vkGetSwapchainImagesKHR(d.device, swapchain_, &count, nullptr);
     std::fprintf(stderr, "swapchain: %u images (the surface's least %u), %s%s\n", count, caps.minImageCount,
                  mode == VK_PRESENT_MODE_FIFO_KHR ? "fifo" : mode == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" : "immediate",
@@ -399,15 +412,18 @@ void VulkanPresenter::present(const Frame *frame, const View &view, const std::f
         std::copy(&frame->size[0][0], &frame->size[0][0] + 4, &last_.size[0][0]);
     }
     if (!view.width || !view.height) return;
-    if (!swapchain_ || view.width != extent_.width || view.height != extent_.height || view.vsync != vsync_) {
-        if (!make_swapchain(view)) return;
+    // SDL and the Vulkan surface can report different sizes while switching to fullscreen.
+    const VkExtent2D window{view.width, view.height};
+    const bool paced = view.vsync && view.pace && d.present_wait && !std::getenv("RUNTIME_SWAP_IMAGES");
+    if (!swapchain_ || different_extent(window, window_extent_) || view.vsync != vsync_ || paced != paced_) {
+        if (!make_swapchain(view, paced)) return;
     }
     InFlight &f = flight_[at_];
     vkWaitForFences(d.device, 1, &f.fence, VK_TRUE, UINT64_MAX);
     uint32_t index = 0;
     VkResult acquired = vkAcquireNextImageKHR(d.device, swapchain_, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &index);
     if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
-        make_swapchain(view);
+        make_swapchain(view, paced);
         return;
     }
     if (acquired == VK_ERROR_SURFACE_LOST_KHR) {
@@ -523,7 +539,13 @@ void VulkanPresenter::present(const Frame *frame, const View &view, const std::f
         result = vkQueuePresentKHR(d.queue, &pi);
     }
     if (paced_ && (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)) present_id_ = id;
-    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) extent_ = {}; // made again next time
+    if (result == VK_ERROR_OUT_OF_DATE_KHR) window_extent_ = {};
+    else if (result == VK_SUBOPTIMAL_KHR || acquired == VK_SUBOPTIMAL_KHR) {
+        VkSurfaceCapabilitiesKHR caps{};
+        if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d.physical, surface_, &caps) == VK_SUCCESS &&
+            (different_extent(surface_extent(caps, window), extent_) || surface_transform(caps) != transform_))
+            window_extent_ = {};
+    }
     if (result == VK_ERROR_SURFACE_LOST_KHR) surface_changed();
     at_ ^= 1;
 }

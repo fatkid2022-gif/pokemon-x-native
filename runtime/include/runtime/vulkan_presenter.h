@@ -41,6 +41,7 @@ public:
         bool both = true;               // the bottom screen under the top one
         bool smooth = false;            // filtered, else nearest
         bool vsync = true;
+        bool pace = true; // wait for presents when the device supports it
         float top = 400; // the top screen's width shown, at its height of 240 (wider for widescreen)
         bool antialias = false; // FXAA over the screens
         float sharpen = 0;      // 0-1
@@ -95,7 +96,7 @@ public:
     bool surface_changed();
 
 private:
-    bool make_swapchain(const View &view);
+    bool make_swapchain(const View &view, bool paced);
     void drop_swapchain();
 
     VulkanRenderer &renderer_;
@@ -104,6 +105,8 @@ private:
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
     VkFormat format_ = VK_FORMAT_B8G8R8A8_UNORM;
     VkExtent2D extent_{};
+    VkExtent2D window_extent_{};
+    VkSurfaceTransformFlagBitsKHR transform_ = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
     bool vsync_ = true;
     std::vector<VkImage> images_;
     std::vector<VkImageView> views_;

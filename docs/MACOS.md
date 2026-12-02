@@ -1,6 +1,6 @@
 # Développement sur Mac Apple Silicon
 
-Utilise macOS 15 ou ultérieur et installe d’abord la préversion Mac dans Applications. Le premier lancement compile ton dump déchiffré. L’app de développement réutilise la même bibliothèque locale. [Préversion macOS](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/tag/mac-v1.0.3)
+Utilise macOS 15 ou ultérieur et installe d’abord la préversion Mac dans Applications. Le premier lancement compile ton dump déchiffré. L’app de développement réutilise la même bibliothèque locale. [Préversion macOS](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/tag/mac-v1.0.4)
 
 ```bash
 xcode-select --install

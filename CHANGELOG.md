@@ -14,6 +14,13 @@
 
 ## macOS Apple Silicon
 
+### mac-v1.0.4 · 2 décembre 2026 · préversion
+
+- Stabilisation du rendu des personnages entre les passes graphiques sur Apple Silicon, en vitesse normale et accélérée.
+- Accueil réorganisé autour des sauvegardes. Réglages d’affichage, d’accélération et de commandes regroupés par onglet.
+- Option de synchronisation verticale (VSync) dans les réglages d’affichage du lanceur.
+- Passage en plein écran plus stable et accélération plus fluide avec la VSync. Mise en mémoire tampon du son à ×2 pour réduire les coupures.
+
 ### mac-v1.0.3 · 2 décembre 2026 · préversion
 
 - Coins transparents et arrondis dans le Dock, avec le visuel 3DS agrandi.

@@ -5,7 +5,7 @@ Port de Pokémon X avec un runtime C/C++ et un rendu Vulkan. Le jeu est compilé
 | Plateforme | Version actuelle | Statut |
 |---|---|---|
 | Windows x64 | [win-v1.0.0](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/tag/win-v1.0.0) | Stable, import du dernier build Windows |
-| macOS Apple Silicon | [mac-v1.0.3](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/tag/mac-v1.0.3) | Préversion à vérifier sur Mac |
+| macOS Apple Silicon | [mac-v1.0.4](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/tag/mac-v1.0.4) | Préversion testée sur Apple Silicon |
 
 Les notes et l’historique sont dans [CHANGELOG.md](CHANGELOG.md). Les tags Windows et Mac avancent indépendamment.
 

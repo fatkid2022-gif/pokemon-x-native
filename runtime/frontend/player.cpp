@@ -276,11 +276,22 @@ void start_overlay(SDL_Window *window, VulkanPresenter &presenter, const std::st
     ImGui_ImplVulkan_CreateFontsTexture();
 }
 
-// the DSP's frames made since, to the sound card: the queue kept near 60 ms
-// by playing a little faster or slower (half a percent at most, not heard),
-// as the DSP's clock and the sound card's drift apart; a quarter of a
-// second queued at most, the rest is late
-void feed_sound(SDL_AudioStream *sound, std::vector<int16_t> &out, std::atomic<uint64_t> &starved, unsigned speed) {
+struct AudioPacing {
+    bool prebuffering = false;
+    float ratio = 1.0f;
+
+    void change_speed(SDL_AudioStream *sound, unsigned speed) {
+        if (!sound) return;
+        prebuffering = speed == 2 && SDL_PauseAudioStreamDevice(sound);
+        ratio = speed == 2 ? 2.0f : 1.0f;
+        SDL_ClearAudioStream(sound);
+        SDL_SetAudioStreamFrequencyRatio(sound, ratio);
+        if (!prebuffering) SDL_ResumeAudioStreamDevice(sound);
+    }
+};
+
+void feed_sound(SDL_AudioStream *sound, std::vector<int16_t> &out, std::atomic<uint64_t> &starved,
+                unsigned speed, AudioPacing &pacing) {
     // local (tests): RUNTIME_SOUND_DUMP=<file> keeps what the game played, raw 16-bit stereo
     if (!out.empty()) {
         static const char *dump_name = SDL_getenv("RUNTIME_SOUND_DUMP");
@@ -289,13 +300,23 @@ void feed_sound(SDL_AudioStream *sound, std::vector<int16_t> &out, std::atomic<u
     }
     if (!sound || out.empty()) return;
     const int bytes_per_host_second = int(AUDIO_RATE) * 4 * int(speed);
-    const int target = bytes_per_host_second * 60 / 1000;
-    int queued = SDL_GetAudioStreamQueued(sound);
-    // nearly out before this came: heard as a gap
-    if (queued < bytes_per_host_second / 200) starved++;
-    float off = std::clamp(float(queued - target) / target, -1.0f, 1.0f);
-    SDL_SetAudioStreamFrequencyRatio(sound, float(speed) * (1.0f + 0.005f * off));
-    if (queued < bytes_per_host_second / 4) SDL_PutAudioStreamData(sound, out.data(), int(out.size() * 2));
+    const int target = bytes_per_host_second * (speed == 2 ? 100 : 60) / 1000;
+    const int queued = std::max(0, SDL_GetAudioStreamQueued(sound));
+    const int bytes = int(out.size() * sizeof(out[0]));
+    if (!pacing.prebuffering) {
+        if (queued < bytes_per_host_second / 200) starved++;
+        const float off = std::clamp(float(queued - target) / target, -1.0f, 1.0f);
+        // At ×2, match slower guest audio production before the queue runs dry.
+        // Smooth changes over several DSP blocks to avoid audible pitch jumps.
+        const float adjustment = speed == 2 && off < 0 ? 0.25f : 0.005f;
+        const float ratio = float(speed) * (1.0f + adjustment * off);
+        pacing.ratio += (ratio - pacing.ratio) * (speed == 2 ? 0.025f : 1.0f);
+        SDL_SetAudioStreamFrequencyRatio(sound, pacing.ratio);
+    }
+    if (queued < bytes_per_host_second / 4 && SDL_PutAudioStreamData(sound, out.data(), bytes)) {
+        if (pacing.prebuffering && queued + bytes >= target)
+            pacing.prebuffering = !SDL_ResumeAudioStreamDevice(sound);
+    }
     out.clear();
 }
 
@@ -828,16 +849,14 @@ int main(int argc, char **argv) {
     system.fast_sleep_ns = [](uint64_t nanos) { SDL_DelayNS(nanos); };
     std::thread game([&] {
         unsigned game_speed = 1;
+        AudioPacing audio_pacing;
         auto stats_at = std::chrono::steady_clock::now();
         uint64_t stats_blanks = 0;
         const bool tell_speed = SDL_getenv("RUNTIME_SPEED_STATS") != nullptr;
         system.run([&] {
             if (unsigned rate = requested_speed.load(std::memory_order_relaxed); rate != game_speed) {
                 system.set_clock_speed(rate);
-                if (sound) {
-                    SDL_ClearAudioStream(sound);
-                    SDL_SetAudioStreamFrequencyRatio(sound, rate == 2 ? 2.0f : 1.0f);
-                }
+                audio_pacing.change_speed(sound, rate);
                 game_speed = rate;
             }
             {
@@ -902,7 +921,7 @@ int main(int argc, char **argv) {
             }
             handlers.tick(system);
             if (static const bool slow = SDL_getenv("RUNTIME_SLOW") != nullptr; slow) slow_take(system, handlers, async.get(), vulkan);
-            if (game_speed <= 2) feed_sound(sound, handlers.audio.output, tally.starved, game_speed);
+            if (game_speed <= 2) feed_sound(sound, handlers.audio.output, tally.starved, game_speed, audio_pacing);
             else handlers.audio.output.clear();
             if (tell_speed) {
                 const auto at = std::chrono::steady_clock::now();
@@ -1245,6 +1264,10 @@ int main(int argc, char **argv) {
         }
         vulkan.top_wide = view.top / 400;
         view.vsync = settings.video.vsync;
+#ifdef __APPLE__
+        // Keep FIFO with VSync but allow more frames in flight during fast-forward.
+        view.pace = speed == 1;
+#endif
         view.antialias = settings.video.antialias;
         view.sharpen = settings.video.sharpen;
         // the single screen's panel, sliding in or out in a tenth of a second

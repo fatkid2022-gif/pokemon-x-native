@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -45,6 +46,29 @@ constexpr const char *choices[]{"Pokémon de départ", "Pokémon sauvages", "Éq
                                 "Rencontres fixes", "Objets ramassés", "Boutiques spéciales"};
 constexpr const char *speed_names[]{"speed_2", "speed_4", "speed_8"};
 constexpr const char *speed_labels[]{"×2", "×4", "×8"};
+constexpr ImVec4 accent{.59f, .83f, 1.0f, 1.0f};
+constexpr ImVec4 muted{.64f, .71f, .80f, 1.0f};
+constexpr ImVec4 warning{1.0f, .68f, .63f, 1.0f};
+
+void align_right(float width) {
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - width));
+}
+
+bool primary_button(const char *label, float width) {
+    ImGui::PushStyleColor(ImGuiCol_Text, {.035f, .085f, .14f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_Button, accent);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, {.75f, .90f, 1.0f, 1.0f});
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, {.45f, .72f, .95f, 1.0f});
+    const bool clicked = ImGui::Button(label, {width, 38});
+    ImGui::PopStyleColor(4);
+    return clicked;
+}
+
+struct Fonts {
+    ImFont *heading;
+    ImFont *title;
+};
+
 struct Item { const char *value, *label; };
 constexpr Item pad_choices[]{
     {"", "Aucun"}, {"back+a", "Select + A"}, {"back+b", "Select + B"}, {"back+x", "Select + X"},
@@ -125,13 +149,14 @@ struct FileSelection {
 
 class Launcher {
 public:
-    Launcher(SDL_Window *window, fs::path resources, fs::path data)
-        : window_(window), resources_(std::move(resources)), data_(std::move(data)) {
+    Launcher(SDL_Window *window, fs::path resources, fs::path data, Fonts fonts)
+        : window_(window), resources_(std::move(resources)), data_(std::move(data)), fonts_(fonts) {
         fs::create_directories(data_ / "profiles");
         fs::create_directories(data_ / "library");
         fs::create_directories(data_ / "logs");
         settings_.video.resolution = "1920x1080";
         settings_.video.between = true;
+        settings_.video.vsync = true;
         settings_.video.layout = "side";
         settings_.video.fullscreen = true;
         if (!frontend::load(data_ / "player.toml", settings_, error_)) {
@@ -194,58 +219,97 @@ public:
         ImGui::SetNextWindowSize(display);
         ImGui::Begin("Pokémon X", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
-        ImGui::TextUnformatted("Pokémon X");
+        const float width = std::min(ImGui::GetContentRegionAvail().x, 1040.0f);
+        const float left = ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - width) * .5f;
+        ImGui::SetCursorPosX(left);
+        ImGui::BeginChild("navigation", {width, 56}, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+        ImGui::AlignTextToFramePadding();
+        heading("Pokémon X");
         ImGui::SameLine();
-        ImGui::SetCursorPosX(std::max(160.0f, display.x * .50f - 115.0f));
+        align_right(220);
         ImGui::BeginDisabled(job_.has_value());
-        if (ImGui::Button("Parties", {100, 34})) { preferences_ = false; key_.clear(); }
+        if (navigation_button("Parties", !preferences_)) { preferences_ = false; editing_ = -1; key_.clear(); }
         ImGui::SameLine();
-        if (ImGui::Button("Paramètres", {112, 34})) { preferences_ = true; editing_ = -1; }
+        if (navigation_button("Réglages", preferences_)) { preferences_ = true; editing_ = -1; }
         ImGui::EndDisabled();
-        ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
-        if (!error_.empty()) ImGui::TextColored({1, .72f, .66f, 1}, "%s", error_.c_str());
+        ImGui::EndChild();
+        ImGui::SetCursorPosX(left);
+        const char *page = job_ ? "travail" : preferences_ ? "paramètres" : editing_ != -1 ? "profil actif" : "accueil";
+        ImGui::BeginChild(page, {width, 0}, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+        if (!error_.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, warning);
+            ImGui::TextWrapped("%s", error_.c_str());
+            ImGui::PopStyleColor();
+            ImGui::Spacing();
+        }
         if (job_) {
-            ImGui::TextUnformatted(job_->task == Task::build ? "Compilation du jeu pour Apple Silicon" :
-                                   job_->task == Task::randomize ? "Préparation de la partie randomisée" : "Partie en cours");
-            if (job_->task != Task::play && ImGui::Button("Annuler")) cancel();
+            ImGui::BeginChild("progression", {0, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+            heading(job_->task == Task::build ? "Compilation du jeu" :
+                    job_->task == Task::randomize ? "Préparation de la partie randomisée" : "Partie en cours");
+            if (job_->task != Task::play && ImGui::Button(job_->cancel ? "Annulation en cours" : "Annuler")) cancel();
+            ImGui::EndChild();
         } else if (preferences_) {
             draw_settings();
+        } else if (!settings_.game_ready()) {
+            draw_banner(artwork, "Préparer le jeu", "Choisis ton fichier Pokémon X déchiffré.");
+            ImGui::Spacing();
+            ImGui::TextWrapped("La première compilation se fait sur ton Mac. Les lancements suivants réutilisent le jeu compilé.");
+            ImGui::BeginDisabled(settings_invalid_);
+            if (primary_button("Choisir le fichier du jeu", 220)) browse();
+            ImGui::EndDisabled();
+        } else if (editing_ != -1) {
+            draw_editor();
         } else {
-            const float panel_width = std::min(display.x * .47f, 475.0f);
-            ImGui::BeginChild("parties", {panel_width, 0}, ImGuiChildFlags_None);
-            if (!settings_.game_ready()) {
-                ImGui::TextUnformatted("Choisis le dump déchiffré de ton Pokémon X.");
-                ImGui::TextWrapped("La première compilation se fait sur ton Mac. Les lancements suivants réutilisent le résultat.");
-                ImGui::Spacing();
-                ImGui::BeginDisabled(settings_invalid_);
-                if (ImGui::Button("Choisir Pokémon X", {175, 34})) browse();
-                ImGui::EndDisabled();
-            } else if (editing_ != -1) {
-                draw_editor();
-            } else {
-                draw_slots();
-            }
-            ImGui::EndChild();
-            ImGui::SameLine();
-            ImGui::BeginChild("kalos", {0, 0}, ImGuiChildFlags_None);
-            const auto avail = ImGui::GetContentRegionAvail();
-            if (artwork && avail.x > 0 && avail.y > 0) {
-                const float source_ratio = 400.0f / 240.0f;
-                const float visible = std::min(1.0f, avail.x / avail.y / source_ratio);
-                const auto top = ImGui::GetCursorScreenPos();
-                auto *draw = ImGui::GetWindowDrawList();
-                draw->AddImageRounded(artwork, top, {top.x + avail.x, top.y + avail.y},
-                                      {(.999f - visible) * .5f, 0}, {(.999f + visible) * .5f, 1},
-                                      IM_COL32_WHITE, 12);
-            }
-            ImGui::EndChild();
+            draw_slots(artwork);
         }
+        ImGui::EndChild();
         ImGui::End();
     }
 
 private:
+    void heading(const char *label, ImFont *font = nullptr) const {
+        ImGui::PushFont(font ? font : fonts_.heading);
+        ImGui::TextUnformatted(label);
+        ImGui::PopFont();
+    }
+
+    static bool navigation_button(const char *label, bool selected) {
+        ImGui::PushStyleColor(ImGuiCol_Button, selected ? ImVec4{.14f, .24f, .36f, 1} : ImVec4{0, 0, 0, 0});
+        ImGui::PushStyleColor(ImGuiCol_Text, selected ? accent : muted);
+        const bool clicked = ImGui::Button(label, {104, 38});
+        ImGui::PopStyleColor(2);
+        return clicked;
+    }
+
+    void draw_banner(ImTextureID artwork, const char *title, const char *subtitle) const {
+        constexpr float height = 152;
+        const float width = ImGui::GetContentRegionAvail().x;
+        const ImVec2 top = ImGui::GetCursorScreenPos();
+        auto *draw = ImGui::GetWindowDrawList();
+        constexpr ImU32 background = IM_COL32(23, 40, 61, 255);
+        draw->AddRectFilled(top, {top.x + width, top.y + height}, background, 15);
+        if (artwork) {
+            const float art_width = width * .50f;
+            const ImVec2 start{top.x + width - art_width, top.y};
+            constexpr float source_ratio = 400.f / 240.f;
+            const float aspect = art_width / height;
+            const float u = .5f * (1.f - std::min(1.f, aspect / source_ratio));
+            const float v = .5f * (1.f - std::min(1.f, source_ratio / aspect));
+            draw->AddImageRounded(artwork, start, {top.x + width, top.y + height}, {u, v}, {1 - u, 1 - v},
+                                  IM_COL32(228, 238, 255, 255), 15, ImDrawFlags_RoundCornersRight);
+            draw->AddRectFilledMultiColor({start.x - 1, start.y}, {start.x + 82, start.y + height}, background, 0, 0, background);
+        }
+        ImGui::Dummy({width, height});
+        const ImVec2 after = ImGui::GetCursorScreenPos();
+        ImGui::SetCursorScreenPos({top.x + 25, top.y + 32});
+        heading(title, fonts_.title);
+        ImGui::SetCursorScreenPos({top.x + 25, top.y + 89});
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width * .5f - 52);
+        ImGui::TextColored(muted, "%s", subtitle);
+        ImGui::PopTextWrapPos();
+        ImGui::SetCursorScreenPos(after);
+    }
+
     fs::path slot_dir(int slot) const { return data_ / "profiles" / ("slot-"s + std::to_string(slot)); }
     fs::path tool(const char *binary) const { return resources_.parent_path() / "MacOS" / binary; }
     fs::path library() const { return data_ / "library" / (title_id + ".dylib"s); }
@@ -486,34 +550,54 @@ private:
         }
     }
 
-    void draw_slots() {
-        ImGui::TextUnformatted("Choisis ta partie");
-        ImGui::Spacing();
-        int free = 0;
+    void draw_slots(ImTextureID artwork) {
+        int free_slot = 0;
+        std::vector<Profile> profiles;
         for (int i = 1; i <= slot_count; ++i) {
-            auto profile = slot(i);
-            if (!profile) {
-                if (!free && !fs::exists(slot_dir(i))) free = i;
-                continue;
-            }
-            ImGui::PushID(i);
-            ImGui::BeginChild("profil", {0, 62}, ImGuiChildFlags_Borders);
-            ImGui::TextUnformatted(profile->name.c_str());
-            if (profile->options) ImGui::TextDisabled("Partie randomisée");
-            ImGui::SameLine(std::max(160.0f, ImGui::GetContentRegionMax().x - 164.0f));
-            if (ImGui::Button("Jouer", {76, 29})) play(*profile);
+            if (auto profile = slot(i)) profiles.push_back(std::move(*profile));
+            else if (!free_slot && !fs::exists(slot_dir(i))) free_slot = i;
+        }
+
+        const auto count = profiles.size();
+        const auto capacity = std::to_string(count) + (count > 1 ? " parties sur " : " partie sur ") + std::to_string(slot_count);
+        draw_banner(artwork, "Tes parties", capacity.c_str());
+        ImGui::Spacing();
+        ImGui::AlignTextToFramePadding();
+        heading("Sauvegardes");
+        if (free_slot) {
             ImGui::SameLine();
-            if (ImGui::Button("Gérer", {68, 29})) edit(*profile, false);
+            align_right(366);
+            if (ImGui::Button("Importer une sauvegarde", {188, 38})) browse(true);
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Text, accent);
+            if (ImGui::Button("Nouvelle partie", {166, 38})) edit({free_slot, "Partie " + std::to_string(free_slot)}, true);
+            ImGui::PopStyleColor();
+        }
+        if (profiles.empty()) ImGui::TextColored(muted, "Aucune partie enregistrée.");
+        for (const auto &profile : profiles) {
+            ImGui::PushID(profile.index);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16, 11});
+            ImGui::BeginChild("profil", {0, 74}, ImGuiChildFlags_Borders,
+                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            ImGui::PopStyleVar();
+            if (ImGui::BeginTable("actions", 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoPadOuterX)) {
+                ImGui::TableSetupColumn("Partie", ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn("Actions", ImGuiTableColumnFlags_WidthFixed, 202);
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(profile.name.c_str());
+                if (ImGui::IsItemHovered() && ImGui::CalcTextSize(profile.name.c_str()).x > ImGui::GetContentRegionAvail().x)
+                    ImGui::SetTooltip("%s", profile.name.c_str());
+                ImGui::TextColored(muted, "%s", profile.options ? "Randomisée" : "Classique");
+                ImGui::TableNextColumn();
+                align_right(202);
+                if (ImGui::Button("Gérer", {82, 38})) edit(profile, false);
+                ImGui::SameLine();
+                if (primary_button("Jouer", 108)) play(profile);
+                ImGui::EndTable();
+            }
             ImGui::EndChild();
             ImGui::PopID();
         }
-        if (free) {
-            if (ImGui::Button("Nouvelle partie", {150, 34}))
-                edit({free, "Partie " + std::to_string(free)}, true);
-            ImGui::SameLine();
-            if (ImGui::Button("Importer une sauvegarde", {197, 34})) browse(true);
-        }
-        if (!free) ImGui::TextDisabled("Les cinq emplacements sont occupés.");
     }
 
     void edit(const Profile &profile, bool create) {
@@ -531,42 +615,68 @@ private:
             error_ = "Cette partie est introuvable.";
             return;
         }
+        const float width = std::min(ImGui::GetContentRegionAvail().x, 650.0f);
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (ImGui::GetContentRegionAvail().x - width) * .5f);
+        ImGui::BeginChild("édition", {width, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
         if (confirming_) {
-            ImGui::Text("Supprimer « %s » ?", current->name.c_str());
+            heading("Archiver la partie");
+            ImGui::TextWrapped("« %s » sera retirée de la liste des parties.", current->name.c_str());
             ImGui::TextWrapped("La partie sera déplacée dans les archives locales.");
-            if (ImGui::Button("Confirmer")) {
+            align_right(228);
+            if (ImGui::Button("Annuler", {96, 38})) confirming_ = false;
+            ImGui::SameLine();
+            if (primary_button("Archiver", 120)) {
                 auto archive = data_ / "profiles" / "archives";
                 fs::create_directories(archive);
                 fs::rename(slot_dir(editing_), archive / ("partie-" + unique_suffix()));
                 editing_ = -1;
             }
-            ImGui::SameLine();
-            if (ImGui::Button("Annuler")) confirming_ = false;
+            ImGui::EndChild();
             return;
         }
-        ImGui::TextUnformatted(creating_ ? "Nouvelle partie" : "Gérer la partie");
+        heading(creating_ ? "Nouvelle partie" : "Gérer la partie");
+        ImGui::Spacing();
         ImGui::TextUnformatted("Nom de la partie");
         ImGui::SetNextItemWidth(-1);
         ImGui::InputText("##nom", name_.data(), name_.size());
         int flags = 0;
         if (creating_) {
             ImGui::Spacing();
-            ImGui::TextUnformatted("À randomiser");
-            for (int i = 0; i < int(options_.size()); ++i) {
-                ImGui::Checkbox(choices[i], &options_[i]);
-                if (options_[i]) flags |= 1 << i;
+            ImGui::SeparatorText("Randomisation");
+            if (ImGui::BeginTable("options", 2, ImGuiTableFlags_SizingStretchSame)) {
+                for (int i = 0; i < int(options_.size()); ++i) {
+                    ImGui::TableNextColumn();
+                    ImGui::Checkbox(choices[i], &options_[i]);
+                    if (options_[i]) flags |= 1 << i;
+                }
+                ImGui::EndTable();
             }
             ImGui::TextWrapped(flags ? "Objets clés et CS conservés. Environ 1,7 Go sur le disque." :
-                               "Laisse les cases décochées pour jouer en classique.");
+                               "Sans option, la partie sera classique.");
         }
-        if (ImGui::Button(creating_ ? "Créer et jouer" : "Enregistrer")) {
+        ImGui::Spacing();
+        if (!creating_) {
+            ImGui::PushStyleColor(ImGuiCol_Text, warning);
+            if (ImGui::Button("Archiver", {104, 38})) confirming_ = true;
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+        }
+        align_right(252);
+        if (ImGui::Button("Annuler", {96, 38})) editing_ = -1;
+        ImGui::SameLine();
+        if (primary_button(creating_ ? "Créer et jouer" : "Enregistrer", 144)) {
             std::string name = name_.data();
             if (name.find_first_of("\r\n\t") != std::string::npos) {
                 error_ = "Entre un nom sur une seule ligne.";
+                ImGui::EndChild();
                 return;
             }
             auto first = name.find_first_not_of(' ');
-            if (first == std::string::npos) { error_ = "Entre un nom de partie."; return; }
+            if (first == std::string::npos) {
+                error_ = "Entre un nom de partie.";
+                ImGui::EndChild();
+                return;
+            }
             name = name.substr(first, name.find_last_not_of(' ') - first + 1);
             if (creating_) create({editing_, name, flags});
             else {
@@ -575,48 +685,79 @@ private:
                 editing_ = -1;
             }
         }
-        ImGui::SameLine();
-        if (ImGui::Button("Annuler")) editing_ = -1;
-        if (!creating_) {
-            ImGui::SameLine();
-            if (ImGui::Button("Supprimer")) confirming_ = true;
-        }
+        ImGui::EndChild();
     }
 
     void key_button(const char *name) {
         ImGui::PushID(name);
-        if (ImGui::Button(key_ == name ? "En attente" : settings_.keys.at(name).c_str(), {100, 0})) key_ = name;
+        if (ImGui::Button(key_ == name ? "Appuie sur une touche" : settings_.keys.at(name).c_str(), {-1, 33})) key_ = name;
         ImGui::PopID();
     }
 
     void draw_settings() {
-        ImGui::BeginChild("settings");
-        ImGui::TextUnformatted("Affichage");
-        bool changed = ImGui::RadioButton("30 FPS", !settings_.video.between);
-        if (changed) settings_.video.between = false;
-        ImGui::SameLine();
-        if (ImGui::RadioButton("60 FPS", settings_.video.between)) settings_.video.between = true, changed = true;
-        if (ImGui::RadioButton("Native", settings_.video.resolution == "native")) settings_.video.resolution = "native", changed = true;
-        ImGui::SameLine();
-        if (ImGui::RadioButton("1080p", settings_.video.resolution == "1920x1080")) settings_.video.resolution = "1920x1080", changed = true;
+        heading("Réglages du jeu", fonts_.title);
+        ImGui::Spacing();
+        ImGui::BeginChild("réglages", {0, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+        if (ImGui::BeginTabBar("rubriques")) {
+            if (ImGui::BeginTabItem("Affichage")) {
+                ImGui::Spacing();
+                draw_display_settings();
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Accélération")) {
+                ImGui::Spacing();
+                draw_speed_settings();
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Commandes 3DS")) {
+                ImGui::Spacing();
+                draw_controls_settings();
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
+        }
+        ImGui::EndChild();
+    }
+
+    void draw_display_settings() {
+        key_.clear();
+        bool changed = false;
+        if (ImGui::BeginTable("vidéo", 2, ImGuiTableFlags_SizingStretchSame)) {
+            ImGui::TableNextColumn();
+            heading("Cadence");
+            ImGui::TableNextColumn();
+            heading("Résolution");
+            ImGui::TableNextColumn();
+            if (ImGui::RadioButton("30 FPS", !settings_.video.between)) settings_.video.between = false, changed = true;
+            if (ImGui::RadioButton("60 FPS", settings_.video.between)) settings_.video.between = true, changed = true;
+            ImGui::TableNextColumn();
+            if (ImGui::RadioButton("Native", settings_.video.resolution == "native")) settings_.video.resolution = "native", changed = true;
+            if (ImGui::RadioButton("1080p", settings_.video.resolution == "1920x1080")) settings_.video.resolution = "1920x1080", changed = true;
+            ImGui::EndTable();
+        }
         ImGui::Separator();
-        ImGui::TextUnformatted("Accélération");
-        ImGui::TextDisabled("Répète le raccourci actif pour revenir à ×1. Le son reste actif à ×2.");
-        if (ImGui::BeginTable("vitesse", 3, ImGuiTableFlags_SizingFixedFit)) {
-            ImGui::TableSetupColumn("Vitesse", 0, 80);
-            ImGui::TableSetupColumn("Clavier", 0, 120);
-            ImGui::TableSetupColumn("Manette", 0, 168);
+        changed |= ImGui::Checkbox("Synchronisation verticale (VSync)", &settings_.video.vsync);
+        ImGui::TextColored(muted, "Réduit le déchirement de l'image pendant le jeu.");
+        if (changed) store();
+    }
+
+    void draw_speed_settings() {
+        bool changed = false;
+        if (ImGui::BeginTable("vitesse", 3, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn("Vitesse", ImGuiTableColumnFlags_WidthStretch, .5f);
+            ImGui::TableSetupColumn("Clavier", ImGuiTableColumnFlags_WidthStretch, 1);
+            ImGui::TableSetupColumn("Manette", ImGuiTableColumnFlags_WidthStretch, 1);
             ImGui::TableHeadersRow();
             for (int i = 0; i < 3; ++i) {
                 ImGui::TableNextRow();
-                ImGui::TableNextColumn(); ImGui::TextUnformatted(speed_labels[i]);
+                ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(speed_labels[i]);
                 ImGui::TableNextColumn(); key_button(speed_names[i]);
                 ImGui::TableNextColumn();
                 auto &binding = settings_.pad[speed_names[i]];
                 auto selected = std::find_if(std::begin(pad_choices), std::end(pad_choices),
                                              [&](const Item &item) { return item.value == binding; });
                 ImGui::PushID(i);
-                ImGui::SetNextItemWidth(160);
+                ImGui::SetNextItemWidth(-FLT_MIN);
                 if (ImGui::BeginCombo("##pad", selected != std::end(pad_choices) ? selected->label : "Personnalisé")) {
                     for (auto choice : pad_choices) {
                         if (!ImGui::Selectable(choice.label, choice.value == binding)) continue;
@@ -633,23 +774,25 @@ private:
             }
             ImGui::EndTable();
         }
-        ImGui::Separator();
-        ImGui::TextUnformatted("Commandes 3DS");
-        if (ImGui::BeginTable("commandes", 4, ImGuiTableFlags_SizingFixedFit)) {
+        ImGui::TextColored(muted, "Répète le raccourci actif pour revenir à ×1. Le son reste actif à ×2.");
+        if (changed) store();
+    }
+
+    void draw_controls_settings() {
+        if (ImGui::BeginTable("commandes", 4, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_RowBg)) {
             for (size_t i = 0; i < std::size(buttons); ++i) {
                 if (i % 2 == 0) ImGui::TableNextRow();
-                ImGui::TableNextColumn(); ImGui::TextUnformatted(buttons[i].label);
+                ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(buttons[i].label);
                 ImGui::TableNextColumn(); key_button(buttons[i].name);
             }
             ImGui::EndTable();
         }
-        ImGui::TextDisabled("Clique sur l’écran du bas pour utiliser l’écran tactile.");
-        ImGui::EndChild();
-        if (changed) store();
+        ImGui::TextColored(muted, "Clique sur l’écran du bas pour utiliser l’écran tactile.");
     }
 
     SDL_Window *window_;
     fs::path resources_, data_;
+    Fonts fonts_;
     Settings settings_;
     FileSelection selection_;
     std::optional<Job> job_;
@@ -671,17 +814,17 @@ SDL_Texture *load_art(SDL_Renderer *renderer, const fs::path &file) {
 } // namespace
 
 int main(int, char **) {
-    SDL_SetAppMetadata("Pokémon X", "1.0.3", "local.bergamota.pokemon-x");
+    SDL_SetAppMetadata("Pokémon X", "1.0.4", "local.bergamota.pokemon-x");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 1;
     SDL_Window *window = nullptr;
     SDL_Renderer *renderer = nullptr;
-    if (!SDL_CreateWindowAndRenderer("Pokémon X", 1050, 660,
+    if (!SDL_CreateWindowAndRenderer("Pokémon X", 1050, 742,
                                      SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &window, &renderer)) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Pokémon X", SDL_GetError(), nullptr);
         SDL_Quit();
         return 1;
     }
-    SDL_SetWindowMinimumSize(window, 830, 530);
+    SDL_SetWindowMinimumSize(window, 760, 520);
     SDL_SetRenderVSync(renderer, 1);
     const char *base = SDL_GetBasePath();
     if (!base) return 1;
@@ -701,23 +844,41 @@ int main(int, char **) {
     auto &io = ImGui::GetIO();
     io.IniFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-    io.Fonts->AddFontFromFileTTF(utf8(res / "Nunito-SemiBold.ttf").c_str(), 17.0f);
+    const auto font_path = res / "Nunito-SemiBold.ttf";
+    Fonts fonts{};
+    if (fs::is_regular_file(font_path)) {
+        const auto font = utf8(font_path);
+        io.Fonts->AddFontFromFileTTF(font.c_str(), 17.0f);
+        fonts = {io.Fonts->AddFontFromFileTTF(font.c_str(), 24.0f), io.Fonts->AddFontFromFileTTF(font.c_str(), 38.0f)};
+    }
     auto &style = ImGui::GetStyle();
-    style.WindowPadding = {21, 17};
-    style.FramePadding = {12, 6};
-    style.FrameRounding = 7;
-    style.ChildRounding = 8;
-    style.ItemSpacing = {9, 8};
-    style.Colors[ImGuiCol_WindowBg] = {.047f, .090f, .133f, 1};
-    style.Colors[ImGuiCol_ChildBg] = {.075f, .13f, .18f, 1};
-    style.Colors[ImGuiCol_Button] = {.14f, .28f, .26f, 1};
-    style.Colors[ImGuiCol_ButtonHovered] = {.18f, .39f, .33f, 1};
-    style.Colors[ImGuiCol_ButtonActive] = {.23f, .47f, .38f, 1};
+    style.WindowPadding = {28, 22};
+    style.FramePadding = {12, 8};
+    style.FrameRounding = 8;
+    style.ChildRounding = 12;
+    style.TabRounding = 8;
+    style.ItemSpacing = {12, 9};
+    style.CellPadding = {8, 6};
+    style.Colors[ImGuiCol_Text] = {.93f, .96f, 1, 1};
+    style.Colors[ImGuiCol_TextDisabled] = muted;
+    style.Colors[ImGuiCol_WindowBg] = {.045f, .07f, .11f, 1};
+    style.Colors[ImGuiCol_ChildBg] = {.073f, .115f, .172f, 1};
+    style.Colors[ImGuiCol_Border] = {.14f, .21f, .29f, 1};
+    style.Colors[ImGuiCol_Button] = {.13f, .20f, .29f, 1};
+    style.Colors[ImGuiCol_ButtonHovered] = {.20f, .31f, .43f, 1};
+    style.Colors[ImGuiCol_ButtonActive] = {.25f, .38f, .55f, 1};
+    style.Colors[ImGuiCol_FrameBg] = {.10f, .16f, .24f, 1};
+    style.Colors[ImGuiCol_FrameBgHovered] = style.Colors[ImGuiCol_ButtonHovered];
+    style.Colors[ImGuiCol_CheckMark] = accent;
+    style.Colors[ImGuiCol_Tab] = style.Colors[ImGuiCol_Button];
+    style.Colors[ImGuiCol_TabHovered] = style.Colors[ImGuiCol_ButtonHovered];
+    style.Colors[ImGuiCol_TabSelected] = {.18f, .29f, .43f, 1};
+    style.Colors[ImGuiCol_TableHeaderBg] = {.11f, .17f, .25f, 1};
     ImGui_ImplSDL3_InitForSDLRenderer(window, renderer);
     ImGui_ImplSDLRenderer3_Init(renderer);
     int status = 0;
     try {
-        Launcher app(window, res, data);
+        Launcher app(window, res, data, fonts);
         while (!app.should_close()) {
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
