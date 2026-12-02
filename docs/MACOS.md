@@ -15,19 +15,12 @@ Le journal de la compilation du dump est `~/Library/Application Support/Bergamot
 
 ## REA et Ghidra
 
-Installe Node.js natif ARM64, un JDK complet ARM64 et une installation officielle de Ghidra compatible. REA documente la combinaison Ghidra 12.2 et JDK 25. Node.js doit répondre aux [prérequis REA](https://github.com/morluto/rea/blob/main/docs/getting-started/installation.md).
+Le script installe Node.js et Ghidra ARM64 via Homebrew, qui fournit aussi le JDK requis. Il vérifie Ghidra, lance l’installation de REA pour Codex et vérifie l’enregistrement MCP. La formule Ghidra actuelle fournit le décompilateur natif et dépend d’OpenJDK 25. [Formule Homebrew](https://formulae.brew.sh/formula/ghidra)
 
 ```bash
-brew install node
-brew install --cask temurin@25
-export JAVA_HOME="$(/usr/libexec/java_home -v 25)"
-# Remplace ce chemin par celui du dossier Ghidra extrait.
-export GHIDRA_INSTALL_DIR="$HOME/Applications/ghidra_12.2_PUBLIC"
-npx rea-agents@latest doctor --provider ghidra --json
-npx rea-agents@latest setup --client codex
-npx rea-agents@latest doctor --client codex --json
+./ports/macos/setup-rea.sh
 ```
 
-Si le diagnostic signale un décompilateur natif manquant, applique la procédure [Ghidra 12.2 sur Mac ARM64](https://github.com/morluto/rea/blob/main/docs/getting-started/installation.md#macos-arm64-native-decompiler), puis relance le diagnostic. Accepte le plan d’installation REA et redémarre Codex. Vérifie la connexion avec `binary_session`, puis ouvre ton `code.bin` local avec les paramètres ARM confirmés pour ce dump. Les deux cibles d’analyse sont dans [AGENTS.md](../AGENTS.md).
+Accepte le plan affiché par REA et redémarre Codex. Vérifie la connexion avec `binary_session`, puis ouvre ton `code.bin` local avec les paramètres ARM confirmés pour ce dump. Les deux cibles d’analyse sont dans [AGENTS.md](../AGENTS.md). Pour utiliser une installation de Ghidra existante, renseigne `GHIDRA_INSTALL_DIR` et `JAVA_HOME` avant de lancer le script. [Guide officiel REA](https://github.com/morluto/rea/blob/main/docs/getting-started/installation.md#macos-arm64-native-decompiler)
 
 Rizin est facultatif pour ce flux. Installe-le avec `brew install rizin` si tu en as besoin pour inspecter les instructions. Le test de connexion REA ci-dessus porte sur Ghidra.
