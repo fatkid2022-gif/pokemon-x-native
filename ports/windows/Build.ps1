@@ -39,7 +39,7 @@ try {
         "/reference:$wpf\PresentationFramework.dll" "/reference:$wpf\PresentationCore.dll" `
         "/reference:$wpf\WindowsBase.dll" "/reference:$framework\System.Xaml.dll" /reference:System.Xml.Linq.dll `
         /resource:Menu.xaml "/resource:$assets\Icon.png,Icon.png" "/resource:$assets\Kalos.png,Kalos.png" /resource:Scancodes.tsv `
-        Launcher.cs GameSettings.cs SaveMenu.cs MenuGamepad.cs Profiles.cs Randomizer.cs
+        Launcher.cs GameSetup.cs GameSettings.cs SaveMenu.cs MenuGamepad.cs Profiles.cs Randomizer.cs
     if ($LASTEXITCODE -ne 0) { throw "Launcher compilation failed ($LASTEXITCODE)." }
 }
 finally {

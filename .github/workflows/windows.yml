@@ -85,15 +85,21 @@ jobs:
 
       - name: Package clean Windows archive
         run: |
+          curl.exe --fail --location --retry 3 -o llvm.zip https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $exe = Get-Item 'base/Pokemon X/Pokemon X.exe'
           $info = $exe.VersionInfo
           $version = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)"
           if ($env:GITHUB_REF_NAME -like 'release/*' -and $env:GITHUB_REF_NAME -ne "release/$version") {
             throw "Launcher version $version does not match the release branch"
           }
-          python ports/windows/package.py $exe.DirectoryName .build/windows/3dsrecomp.exe "dist/Pokemon-X-Windows-x64-$version.zip"
+          python ports/windows/package.py $exe.DirectoryName .build/windows/3dsrecomp.exe "dist/Pokemon-X-Windows-x64-$version.zip" --toolchain llvm.zip
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Get-FileHash dist/*.zip
+          (Get-FileHash dist/*.zip).Hash
+
+      - name: Verify the extracted ZIP without a system compiler
+        shell: powershell
+        run: ./ports/windows/Test-Portable.ps1 -Archive (Get-Item dist/*.zip).FullName
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

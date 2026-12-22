@@ -386,3 +386,18 @@ if(RUNTIME_PLAYER)
         target_compile_definitions(boot PRIVATE BOOT_LAYOUTS=1)
     endif()
 endif()
+
+# Both programs consume UTF-8 argv and environment variables (including CC).
+# Windows otherwise converts the launcher's Unicode paths to the system code page.
+if(MINGW)
+    enable_language(RC)
+    set(utf8_manifest "${CMAKE_CURRENT_SOURCE_DIR}/cmake/utf8.manifest")
+    set(utf8_rc "${CMAKE_CURRENT_BINARY_DIR}/utf8.rc")
+    file(CONFIGURE OUTPUT "${utf8_rc}" CONTENT "1 24 \"${utf8_manifest}\"\n")
+    set_source_files_properties("${utf8_rc}" PROPERTIES OBJECT_DEPENDS "${utf8_manifest}")
+    foreach(program 3dsrecomp player)
+        if(TARGET ${program})
+            target_sources(${program} PRIVATE "${utf8_rc}")
+        endif()
+    endforeach()
+endif()

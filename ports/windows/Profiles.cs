@@ -313,6 +313,18 @@ internal sealed class Profiles
         var update = TomlSettings.Apply(lines, "game", profile.Rate.GameValues());
         if (config != rootSettings)
         {
+            // Older slots copied the absolute game path. Repair missing links after a move,
+            // keeping existing custom libraries and each randomizer's own image.
+            var local = TomlSettings.Read(lines, "game");
+            var root = TomlSettings.Read(File.ReadAllLines(rootSettings), "game");
+            foreach (var key in new[] { "game", "library" })
+            {
+                if (key == "game" && profile.Options != 0) continue;
+                var existing = TomlSettings.StringValue(local, key, "");
+                var replacement = TomlSettings.StringValue(root, key, "");
+                if (!File.Exists(Path.Combine(Folder, existing)) && File.Exists(Path.Combine(Folder, replacement)))
+                    update |= TomlSettings.Apply(lines, "game", new Dictionary<string, string> { { key, root[key] } });
+            }
             var shared = ReadSettings();
             update |= TomlSettings.Apply(lines, "video", shared.VideoValues());
             update |= TomlSettings.Apply(lines, "keyboard", shared.ButtonValues());

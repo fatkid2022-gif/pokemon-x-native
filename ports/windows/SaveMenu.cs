@@ -23,6 +23,7 @@ internal sealed class SaveMenu
     private static readonly object CustomRate = new { Label = "Personnalisé" };
     private const string BindingHint = "Choisis une touche à modifier.";
     private readonly Profiles profiles;
+    private readonly GameSetup setup;
     private readonly List<Button> playButtons = new List<Button>();
     private readonly Dictionary<RandomOptions, CheckBox> randomChoices = new Dictionary<RandomOptions, CheckBox>();
     private readonly ComboBox editorShiny;
@@ -96,7 +97,21 @@ internal sealed class SaveMenu
         AddBindings(Find<StackPanel>("DpadControls"), GameSettings.DPad, "Croix");
         AddBindings(Find<StackPanel>("ButtonControls"), GameSettings.Buttons, "Bouton");
         AddSpeedBindings(Find<Grid>("SpeedControls"));
-        RefreshSlots();
+        setup = new GameSetup(profiles.Folder);
+        Find<Button>("ChooseDump").Click += async (sender, args) =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Choisis ta copie déchiffrée de Pokémon X",
+                Filter = "Jeu Nintendo 3DS (*.3ds, *.cxi)|*.3ds;*.cxi",
+            };
+            if (dialog.ShowDialog(Window) == true) await PrepareGame(dialog.FileName);
+        };
+        Find<Button>("CancelSetup").Click += (sender, args) =>
+        {
+            if (generation != null) generation.Cancel();
+        };
+        ShowSetup(!setup.IsReady());
 
         gamepad = new MenuGamepad(Window.Dispatcher, UseGamepad);
         Window.Closing += (sender, args) =>
@@ -127,6 +142,56 @@ internal sealed class SaveMenu
     private T Find<T>(string name) where T : class
     {
         return (T)Window.FindName(name);
+    }
+
+    private void ShowSetup(bool needed)
+    {
+        Find<StackPanel>("SetupPage").Visibility = needed ? Visibility.Visible : Visibility.Collapsed;
+        Find<Border>("Navigation").Visibility = needed ? Visibility.Collapsed : Visibility.Visible;
+        Find<StackPanel>("PartiesOverview").Visibility = needed ? Visibility.Collapsed : Visibility.Visible;
+        if (!needed) RefreshSlots();
+    }
+
+    private async Task PrepareGame(string dump)
+    {
+        if (generation != null || playing) return;
+        var message = Find<TextBlock>("SetupMessage");
+        var status = Find<TextBlock>("SetupStatus");
+        var bar = Find<ProgressBar>("SetupProgress");
+        var choose = Find<Button>("ChooseDump");
+        var busy = Find<StackPanel>("SetupBusy");
+        generation = new CancellationTokenSource();
+        var token = generation.Token;
+        choose.Visibility = Visibility.Collapsed;
+        busy.Visibility = Visibility.Visible;
+        message.Text = "";
+        status.Text = "Lecture du jeu…";
+        bar.IsIndeterminate = true;
+        bar.Value = 0;
+        try
+        {
+            if (profiles.IsPlayerOpen()) throw new InvalidOperationException("Ferme le jeu avant de le préparer.");
+            var progress = new Progress<int>(percent =>
+            {
+                if (token.IsCancellationRequested || percent < bar.Value) return;
+                bar.IsIndeterminate = false;
+                bar.Value = percent;
+                status.Text = percent == 100 ? "Finalisation…" : "Compilation du jeu · " + percent + " %";
+            });
+            await Task.Run(() => setup.Prepare(dump, progress, token));
+            ShowSetup(false);
+            FocusParties();
+        }
+        catch (OperationCanceledException) { message.Text = "Préparation annulée. Tu peux reprendre quand tu veux."; }
+        catch (Exception error) { message.Text = error.Message; }
+        finally
+        {
+            generation.Dispose();
+            generation = null;
+            busy.Visibility = Visibility.Collapsed;
+            choose.Visibility = Visibility.Visible;
+            if (closeAfterGeneration) Window.Close();
+        }
     }
 
     private static BitmapImage LoadImage(string name)
@@ -170,6 +235,13 @@ internal sealed class SaveMenu
     private void UseGamepad(PadInput input)
     {
         if (!Window.IsActive || playing) return;
+        if (Find<StackPanel>("SetupPage").IsVisible)
+        {
+            if (generation == null && (input & PadInput.Confirm) != 0)
+                Find<Button>("ChooseDump").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            else if (generation != null && (input & PadInput.Back) != 0) generation.Cancel();
+            return;
+        }
         if (pendingBinding != null)
         {
             if ((input & PadInput.Back) != 0) EndBinding(BindingHint);

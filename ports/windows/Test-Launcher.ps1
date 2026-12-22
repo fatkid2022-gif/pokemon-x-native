@@ -44,7 +44,9 @@ try {
     $save = [byte[]]::new(0x65600)
     [BitConverter]::GetBytes(0x42454546).CopyTo($save, $save.Length - 0x1F0)
     [IO.File]::WriteAllBytes((Join-Path $saveDir 'main'), $save)
-    [IO.File]::WriteAllText((Join-Path $root 'player.toml'), "[game]`nuser = 'user'`n[video]`nbetween = true`n")
+    [IO.File]::WriteAllText((Join-Path $root 'test.3ds'), 'fixture')
+    [IO.File]::WriteAllText((Join-Path $root 'test.dll'), 'fixture')
+    [IO.File]::WriteAllText((Join-Path $root 'player.toml'), "[game]`ngame = 'test.3ds'`nlibrary = 'test.dll'`nuser = 'user'`n[video]`nbetween = true`n")
 
     # Load the actual embedded XAML, images, scancodes and editor bindings.
     $profiles = $profilesType.GetConstructors($flags)[0].Invoke(@($root))
