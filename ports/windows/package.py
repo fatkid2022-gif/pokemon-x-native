@@ -56,6 +56,8 @@ def add_compiler(archive, path):
     files.update("bin/" + name for name in (
         "clang.exe", "clang-23.exe", "ld.lld.exe", "libLLVM-23.dll", "libclang-cpp.dll",
         "libc++.dll", "libunwind.dll",
+        # Clang reads these to select the bundled LLD, compiler-rt and libunwind.
+        "mingw32-common.cfg", "x86_64-w64-windows-gnu.cfg", "x86_64-pc-windows-gnu.cfg",
     ))
     files.update("include/" + name for name in (
         "math.h", "stdint.h", "stddef.h", "string.h", "vadefs.h", "limits.h", "float.h",
