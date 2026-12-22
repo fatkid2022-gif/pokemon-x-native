@@ -14,19 +14,25 @@ $prepare = $profilesType.GetMethod('Prepare', $flags)
 $openEditor = $menuType.GetMethod('OpenEditor', $flags)
 $submitEditor = $menuType.GetMethod('SubmitEditor', $flags)
 
-function Assert-ShinyRolls([string]$Path, [int]$Expected) {
+function Open-TestProfile([int]$Slot) {
+    $savedProfile = $get.Invoke($profiles, @($Slot))
+    if ($null -eq $savedProfile) { throw "Missing profile $Slot" }
+    $openEditor.Invoke($menu, @($savedProfile))
+}
+
+function Assert-ShinyDenominator([string]$Path, [int]$Expected) {
     $section = ''
     $count = 0
     foreach ($line in [IO.File]::ReadAllLines($Path)) {
         if ($line -match '^\[(.+)\]$') { $section = $Matches[1] }
-        if ($line -match '^shiny_rolls\s*=\s*(.+)$') {
+        if ($line -match '^shiny_denominator\s*=\s*(.+)$') {
             if ($section -ne 'game' -or $Matches[1] -ne "$Expected") {
-                throw "Expected [game] shiny_rolls = $Expected in $Path, got [$section] $line"
+                throw "Expected [game] shiny_denominator = $Expected in $Path, got [$section] $line"
             }
             $count++
         }
     }
-    if ($count -ne 1) { throw "Expected one shiny_rolls entry in $Path, got $count" }
+    if ($count -ne 1) { throw "Expected one shiny_denominator entry in $Path, got $count" }
 }
 
 $root = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'pokemon-launcher-' + [guid]::NewGuid().ToString('N'))
@@ -45,48 +51,65 @@ try {
     $menu = $menuType.GetConstructors($flags)[0].Invoke(@($profiles))
     $window = $menuType.GetField('Window', $flags).GetValue($menu)
     $combo = $window.FindName('EditorShiny')
-    $rolls = @(0, 4, 16, 65, 264, 1184, 2848)
-    if ($combo.Items.Count -ne $rolls.Count) { throw 'Expected seven shiny presets' }
+    $inputBox = $window.FindName('EditorShinyDenominator')
+    $status = $window.FindName('EditorStatus')
+    $rates = @(0, 2048, 1024, 512, 256, 128, 100, 64, 32, 16, 10, 8, 4, 2, 1)
+    $custom = $rates.Count
+    if ($combo.Items.Count -ne ($custom + 1)) { throw 'Expected 15 presets and a custom rate' }
 
     # Editing an existing slot saves synchronously and never invokes Play.
-    for ($i = 0; $i -lt $rolls.Count; $i++) {
-        $profile = $get.Invoke($profiles, @(1))
-        if ($null -eq $profile) { throw 'Legacy save was ignored' }
-        $openEditor.Invoke($menu, @($profile))
+    for ($i = 0; $i -lt $rates.Count; $i++) {
+        Open-TestProfile 1
         if ($combo.SelectedIndex -ne [Math]::Max(0, $i - 1)) { throw "Wrong preset before edit $i" }
         $combo.SelectedIndex = $i
         $submitEditor.Invoke($menu, $null)
-        Assert-ShinyRolls ($prepare.Invoke($profiles, @(1))) $rolls[$i]
+        Assert-ShinyDenominator ($prepare.Invoke($profiles, @(1))) $rates[$i]
     }
 
-    # Slot 2 must not inherit 2848 from the root configuration, even before Prepare.
+    # Slot 2 must not inherit 1/1 from the root configuration, even before Prepare.
     $openEditor.Invoke($menu, [object[]]::new(1))
     if ($combo.SelectedIndex -ne 0) { throw 'New game inherited the previous shiny preset' }
     $none = [Enum]::Parse($assembly.GetType('RandomOptions', $true), 'None')
     $create = $profilesType.GetMethod('Create', $flags)
     $slot = $create.Invoke($profiles, @('Classic', $none, $combo.SelectedItem, [Threading.CancellationToken]::None))
     if ($slot -ne 2) { throw 'Wrong slot for new profile' }
-    Assert-ShinyRolls (Join-Path $root 'profiles\slot-2\player.toml') 0
+    Assert-ShinyDenominator (Join-Path $root 'profiles\slot-2\player.toml') 0
 
-    # Older randomized metadata has no shiny_rolls attribute. Keep the same seed.
+    # Load a randomized slot from the older roll-based format without running ZX.
     $random = Join-Path $root 'profiles\slot-3'
     [void][IO.Directory]::CreateDirectory($random)
     $metadata = Join-Path $random 'partie.xml'
-    [IO.File]::WriteAllText($metadata, '<partie name="Wild" options="2" seed="123456" />')
-    [IO.File]::WriteAllText((Join-Path $random 'player.toml'), "[game]`nuser = 'profiles/slot-3/user'`n")
+    [IO.File]::WriteAllText($metadata, '<partie name="Wild" options="2" seed="123456" shiny_rolls="65" />')
+    [IO.File]::WriteAllText((Join-Path $random 'player.toml'), "[game]`nuser = 'profiles/slot-3/user'`nshiny_rolls = 65`n")
     [IO.File]::WriteAllText((Join-Path $random 'randomized.cxi'), '')
-    $profile = $get.Invoke($profiles, @(3))
-    if ($null -eq $profile) { throw 'Missing randomized profile' }
-    $openEditor.Invoke($menu, @($profile))
-    if ($combo.SelectedIndex -ne 0) { throw 'Wrong preset on older randomized profile' }
-    $combo.SelectedIndex = 3
+    Open-TestProfile 3
+    if ($rates[$combo.SelectedIndex] -ne 64) { throw 'Legacy rolls did not migrate to 1/64' }
+    $combo.SelectedIndex = $custom
+    foreach ($invalid in @('', '0', '4097', '-1', '+4', '1.5', '1e2', '12a')) {
+        $inputBox.Text = $invalid
+        $submitEditor.Invoke($menu, $null)
+        if ($status.Visibility -ne 'Visible' -or -not $status.Text -or $window.FindName('ProfileEditor').Visibility -ne 'Visible') {
+            throw "Missing validation error for denominator '$invalid'"
+        }
+        Assert-ShinyDenominator ($prepare.Invoke($profiles, @(3))) 64
+    }
+
+    foreach ($denominator in @(1, 4096, 123)) {
+        $combo.SelectedIndex = $custom
+        $inputBox.Text = "$denominator"
+        $submitEditor.Invoke($menu, $null)
+        Assert-ShinyDenominator ($prepare.Invoke($profiles, @(3))) $denominator
+        Open-TestProfile 3
+    }
+    if ($combo.SelectedIndex -ne $custom -or $inputBox.Text -ne '123') { throw 'Custom 1/123 was lost' }
+    $combo.SelectedIndex = 0
     $submitEditor.Invoke($menu, $null)
-    Assert-ShinyRolls ($prepare.Invoke($profiles, @(3))) 65
+    Assert-ShinyDenominator ($prepare.Invoke($profiles, @(3))) 0
     $saved = ([xml][IO.File]::ReadAllText($metadata)).partie
     if ($saved.options -ne '2' -or $saved.seed -ne '123456') { throw 'Randomization changed' }
-    Assert-ShinyRolls ($prepare.Invoke($profiles, @(2))) 0
-    Assert-ShinyRolls ($prepare.Invoke($profiles, @(1))) 2848
-    Write-Host 'WPF launcher, seven shiny presets, legacy profiles, seed and profile isolation passed.'
+    Assert-ShinyDenominator ($prepare.Invoke($profiles, @(2))) 0
+    Assert-ShinyDenominator ($prepare.Invoke($profiles, @(1))) 1
+    Write-Host 'WPF launcher, 15 presets, custom rates, validation, legacy migration and profile isolation passed.'
 }
 finally {
     if ($window) { $window.Close() }

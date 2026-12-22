@@ -3,6 +3,7 @@
 // bytes.
 
 #include "runtime/cheats.h"
+#include "runtime/shiny.h"
 
 #include <cstdio>
 
@@ -115,6 +116,19 @@ void code_is_written_and_said() {
     CHECK(memory.read32(TEXT + 0x10) == 0xEA000003 && run.code);
 }
 
+void shiny_odds() {
+    // One winning outcome, N-1 terminal misses and the rest retry.
+    for (uint32_t n = 1; n <= shiny::base; ++n) {
+        uint32_t stops = 0;
+        for (uint32_t draw = 0; draw < shiny::outcomes; ++draw)
+            stops += !shiny::retry(n, 1, draw);
+        CHECK(1 + stops == n);
+    }
+    CHECK(!shiny::retry(0, 1, 0));
+    CHECK(!shiny::retry(shiny::base + 1, 1, 0));
+    CHECK(!shiny::retry(1, shiny::limit, 0));
+}
+
 void ips_patches() {
     std::vector<uint8_t> data(16, 0);
     std::string error;
@@ -141,6 +155,7 @@ int main() {
     the_data_register_loops_and_runs();
     code_is_written_and_said();
     ips_patches();
+    shiny_odds();
     if (failures) std::printf("%d failed\n", failures);
     return failures ? 1 : 0;
 }

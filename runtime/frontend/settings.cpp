@@ -80,7 +80,16 @@ bool load(const std::filesystem::path &path, Settings &s, std::string &error) {
     get(t, "game", "decomp", s.game.decomp);
     get(t, "game", "layouts", s.game.layouts);
     get(t, "game", "mods", s.game.mods);
-    get(t, "game", "shiny_rolls", s.game.shiny_rolls);
+    if (auto denominator = t["game"]["shiny_denominator"]; denominator) {
+        auto n = denominator.value<int64_t>();
+        if (!denominator.is_integer() || !n || *n < 0 || *n > 4096) {
+            error = "Le dénominateur shiny doit être un entier de 1 à 4096, ou 0 pour le taux d’origine.";
+            return false;
+        }
+        s.game.shiny_denominator = uint32_t(*n);
+    } else {
+        s.game.shiny_denominator = shiny_denominator_from_rolls(t["game"]["shiny_rolls"].value_or(0u));
+    }
     get(t, "game", "ui_font", s.game.ui_font);
     get(t, "game", "ui_art", s.game.ui_art);
     get(t, "game", "record", s.game.record);
@@ -150,7 +159,7 @@ bool save(const std::filesystem::path &path, const Settings &s, std::string &err
                              {"decomp", s.game.decomp},
                              {"layouts", s.game.layouts},
                              {"mods", s.game.mods},
-                             {"shiny_rolls", int64_t(s.game.shiny_rolls)},
+                             {"shiny_denominator", int64_t(s.game.shiny_denominator)},
                              {"ui_font", s.game.ui_font},
                              {"ui_art", s.game.ui_art},
                              {"record", s.game.record}}},

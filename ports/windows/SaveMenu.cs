@@ -20,11 +20,13 @@ using System.Windows.Media.Imaging;
 internal sealed class SaveMenu
 {
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr-FR");
+    private static readonly object CustomRate = new { Label = "Personnalisé" };
     private const string BindingHint = "Choisis une touche à modifier.";
     private readonly Profiles profiles;
     private readonly List<Button> playButtons = new List<Button>();
     private readonly Dictionary<RandomOptions, CheckBox> randomChoices = new Dictionary<RandomOptions, CheckBox>();
     private readonly ComboBox editorShiny;
+    private readonly TextBox editorShinyDenominator;
     private readonly List<ComboBox> gamepadLists = new List<ComboBox>();
     private readonly Dictionary<Binding, Button> keyButtons = new Dictionary<Binding, Button>();
     private readonly Dictionary<Binding, ComboBox> speedPadControls = new Dictionary<Binding, ComboBox>();
@@ -85,7 +87,9 @@ internal sealed class SaveMenu
         ConnectChoice("Resolution1080", "resolution", "'1920x1080'");
 
         editorShiny = Find<ComboBox>("EditorShiny");
-        editorShiny.ItemsSource = ShinyRate.Choices;
+        editorShinyDenominator = Find<TextBox>("EditorShinyDenominator");
+        foreach (var rate in ShinyRate.Choices) editorShiny.Items.Add(rate);
+        editorShiny.Items.Add(CustomRate);
         gamepadLists.Add(editorShiny);
         ConnectProfiles();
         AddBindings(Find<StackPanel>("CircleControls"), GameSettings.Circle, "Stick");
@@ -176,8 +180,13 @@ internal sealed class SaveMenu
         {
             if (!list.IsDropDownOpen) continue;
             if ((input & (PadInput.Back | PadInput.Confirm)) != 0) list.IsDropDownOpen = false;
-            else if ((input & PadInput.Up) != 0) list.SelectedIndex = Math.Max(0, list.SelectedIndex - 1);
-            else if ((input & PadInput.Down) != 0) list.SelectedIndex = Math.Min(list.Items.Count - 1, list.SelectedIndex + 1);
+            else
+            {
+                if ((input & PadInput.Up) != 0) list.SelectedIndex = Math.Max(0, list.SelectedIndex - 1);
+                else if ((input & PadInput.Down) != 0) list.SelectedIndex = Math.Min(list.Items.Count - 1, list.SelectedIndex + 1);
+                var item = list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem) as ComboBoxItem;
+                if (item != null) item.BringIntoView();
+            }
             return;
         }
 
@@ -207,6 +216,25 @@ internal sealed class SaveMenu
             if (partiesTab.IsChecked == true) FocusParties();
             else Find<RadioButton>("Fps30").Focus();
             return;
+        }
+        if (focused == editorShinyDenominator)
+        {
+            if ((input & PadInput.Confirm) != 0)
+            {
+                Find<Button>("EditorSubmit").Focus();
+                return;
+            }
+            if ((input & (PadInput.Left | PadInput.Right)) != 0)
+            {
+                var rate = ShinyRate.ParseCustom(editorShinyDenominator.Text);
+                var step = (input & PadInput.Right) != 0 ? 1 : -1;
+                var next = (rate != null ? rate.Denominator : 0) + step;
+                if (next < 1) next = ShinyRate.Maximum;
+                if (next > ShinyRate.Maximum) next = 1;
+                editorShinyDenominator.Text = next.ToString(CultureInfo.InvariantCulture);
+                editorShinyDenominator.SelectAll();
+                return;
+            }
         }
         if ((input & PadInput.Confirm) != 0)
         {
@@ -241,11 +269,20 @@ internal sealed class SaveMenu
             // The safer action is focused when opening the confirmation.
             Find<Button>("EditorCancel").Focus();
         };
-        Find<TextBox>("EditorName").KeyDown += (sender, args) =>
+        Find<TextBox>("EditorName").KeyDown += SubmitOnEnter;
+        editorShinyDenominator.KeyDown += SubmitOnEnter;
+        editorShinyDenominator.TextChanged += (sender, args) => SetEditorStatus(null);
+        editorShiny.SelectionChanged += (sender, args) =>
         {
-            if (args.Key != Key.Enter) return;
-            args.Handled = true;
-            SubmitEditor();
+            Find<StackPanel>("EditorShinyCustom").Visibility =
+                editorShiny.SelectedItem == CustomRate ? Visibility.Visible : Visibility.Collapsed;
+            SetEditorStatus(null);
+        };
+        editorShiny.DropDownClosed += (sender, args) =>
+        {
+            if (editorShiny.SelectedItem != CustomRate) return;
+            editorShinyDenominator.Focus();
+            editorShinyDenominator.SelectAll();
         };
 
         randomChoices.Add(RandomOptions.Starters, Find<CheckBox>("RandomStarters"));
@@ -259,6 +296,13 @@ internal sealed class SaveMenu
             choice.Checked += (sender, args) => UpdateRandomHint();
             choice.Unchecked += (sender, args) => UpdateRandomHint();
         }
+    }
+
+    private void SubmitOnEnter(object sender, KeyEventArgs args)
+    {
+        if (args.Key != Key.Enter) return;
+        args.Handled = true;
+        SubmitEditor();
     }
 
     private void RefreshSlots()
@@ -293,8 +337,8 @@ internal sealed class SaveMenu
         if (profile.Options != 0) detail = profile.LastSaved.HasValue ? "Partie randomisée" : "Randomisée, à commencer";
         if (profile.NeedsAttention) detail = "Partie à vérifier";
         var subtitle = detail;
-        if (!profile.NeedsAttention && profile.Rate.Rolls != 0)
-            subtitle = (profile.Options != 0 ? "Randomisée" : "Classique") + " · Shiny " + profile.Rate.Label.ToLower(French);
+        if (!profile.NeedsAttention)
+            subtitle = (profile.Options != 0 ? "Randomisée" : "Classique") + " · Shiny " + profile.Rate.Label;
         labels.Children.Add(new TextBlock
         {
             Text = subtitle, ToolTip = subtitle == detail ? detail : subtitle + "\n" + detail,
@@ -349,7 +393,10 @@ internal sealed class SaveMenu
         confirmingArchive = false;
         var name = Find<TextBox>("EditorName");
         name.Text = profile != null ? profile.Name : "Partie " + slot;
-        editorShiny.SelectedItem = profile != null ? profile.Rate : ShinyRate.Choices[0];
+        var rate = profile != null ? profile.Rate : ShinyRate.Choices[0];
+        editorShiny.SelectedItem = editorShiny.Items.Contains(rate) ? rate : CustomRate;
+        editorShinyDenominator.Text = (rate.Denominator == 0 ? ShinyRate.Maximum : rate.Denominator)
+            .ToString(CultureInfo.InvariantCulture);
         foreach (var choice in randomChoices.Values) choice.IsChecked = false;
         UpdateRandomHint();
 
@@ -436,13 +483,26 @@ internal sealed class SaveMenu
     {
         if (generation != null || playing) return;
         var name = Find<TextBox>("EditorName").Text;
-        var rate = editorShiny.SelectedItem as ShinyRate ?? ShinyRate.Choices[0];
         try
         {
+            if (confirmingArchive && editedProfile != null)
+            {
+                profiles.Archive(editedProfile.Slot);
+                CloseEditor();
+                return;
+            }
+            var rate = editorShiny.SelectedItem == CustomRate
+                ? ShinyRate.ParseCustom(editorShinyDenominator.Text) : editorShiny.SelectedItem as ShinyRate;
+            if (rate == null)
+            {
+                SetEditorStatus("Pour le taux de shiny, saisis un nombre entier de 1 à 4 096.");
+                editorShinyDenominator.Focus();
+                editorShinyDenominator.SelectAll();
+                return;
+            }
             if (editedProfile != null)
             {
-                if (confirmingArchive) profiles.Archive(editedProfile.Slot);
-                else profiles.Update(editedProfile.Slot, name, rate);
+                profiles.Update(editedProfile.Slot, name, rate);
                 CloseEditor();
                 return;
             }

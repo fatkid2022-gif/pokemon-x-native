@@ -3,13 +3,14 @@
 #include "runtime/session.h"
 
 #include <algorithm>
-#include <bit>
+#include <cstdlib>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <span>
 
 #include "runtime/cheats.h"
+#include "runtime/shiny.h"
 
 namespace runtime {
 
@@ -18,7 +19,24 @@ namespace {
 // the session open: System's plain functions reach it here
 Session *open_session = nullptr;
 
-Code lookup(uint32_t address) { return open_session->library.lookup(address); }
+// Equivalent to the original count load for one iteration. The game's
+// ADD increments r5, then CMP/BGT retries only when r0 exceeds that value.
+void shiny_count(Context *context) {
+    auto &session = *open_session;
+    const uint32_t attempt = context->r[5] + 1;
+    const uint32_t draw = std::uniform_int_distribution<uint32_t>(0, shiny::outcomes - 1)(session.shiny_rng);
+    const bool again = shiny::retry(session.shiny_denominator, attempt, draw);
+    context->r[0] = attempt + uint32_t(again);
+    context->r[15] += 4;
+    static const bool trace = std::getenv("RUNTIME_SHINY_TRACE") != nullptr;
+    if (trace && (attempt == 1 || !again))
+        std::fprintf(stderr, "shiny 1/%u attempt=%u retry=%u\n", session.shiny_denominator, attempt, unsigned(again));
+}
+
+Code lookup(uint32_t address) {
+    if (address && address == open_session->shiny_address) return shiny_count;
+    return open_session->library.lookup(address);
+}
 uint32_t redirect(uint32_t address) { return open_session->library.redirect(address); }
 void serve(System &system, Thread &thread, const std::string &service, uint32_t subhandle) {
     open_session->services->request(system, thread, service, subhandle);
@@ -32,7 +50,7 @@ std::vector<uint8_t> read_file(const std::string &path) {
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
-bool patch_xy_shiny_rolls(std::span<uint8_t> text, uint32_t rolls, std::string &error) {
+bool install_shiny_rate(Session &session, std::span<uint8_t> text, uint32_t denominator, std::string &error) {
     // pk3DS ShinyRate.cs identifies the PID roll loop by its ARM instructions:
     // LDRB r0,[r4,#0x23]; ADD r5,r5,#1; CMP r0,r5; BGT back to the roll.
     // Change the count load only. The original loop and shiny checks remain.
@@ -47,16 +65,14 @@ bool patch_xy_shiny_rolls(std::span<uint8_t> text, uint32_t rolls, std::string &
         return false;
     }
 
-    // ARM MOV encodes an 8-bit value rotated right by an even number of bits.
-    for (uint32_t rotation = 0; rotation < 16; ++rotation) {
-        const uint32_t immediate = std::rotl(rolls, int(rotation * 2));
-        if (immediate > 0xFF) continue;
-        const uint32_t mov = 0xE3A00000 | (rotation << 8) | immediate;
-        for (int byte = 0; byte < 4; ++byte) instruction[byte] = uint8_t(mov >> (8 * byte));
-        return true;
-    }
-    error = "Taux de shiny invalide : le nombre de tirages ne peut pas être encodé.";
-    return false;
+    // Make the affected function fall back to the interpreter. At this
+    // exact address lookup() supplies the new count instead of MOV r0,#1.
+    session.shiny_address = session.exheader.text.address + uint32_t(instruction - text.begin());
+    session.shiny_denominator = denominator;
+    session.shiny_rng.seed(std::random_device{}());
+    constexpr uint8_t single_roll[] = {0x01, 0x00, 0xA0, 0xE3};
+    std::copy(std::begin(single_roll), std::end(single_roll), instruction);
+    return true;
 }
 
 } // namespace
@@ -132,8 +148,8 @@ bool Session::open(const Files &files, Config config, std::string &error,
         error += "\n(recompile the game first: 3dsrecomp build, or the port's launcher)";
         return false;
     }
-    if (files.shiny_rolls) {
-        if (exheader.program_id != 0x0004000000055D00ull || files.shiny_rolls > 4096) {
+    if (files.shiny_denominator) {
+        if (exheader.program_id != 0x0004000000055D00ull || files.shiny_denominator > shiny::base) {
             error = "Taux de shiny invalide pour ce jeu.";
             return false;
         }
@@ -146,8 +162,8 @@ bool Session::open(const Files &files, Config config, std::string &error,
             return false;
         }
         auto text = std::span<uint8_t>(code).first(std::min<size_t>(code.size(), exheader.text.size));
-        if (!patch_xy_shiny_rolls(text, files.shiny_rolls, error)) return false;
-        std::printf("Pokémon X : %u tirages pour le taux de shiny\n", files.shiny_rolls);
+        if (!install_shiny_rate(*this, text, files.shiny_denominator, error)) return false;
+        std::printf("Pokémon X : taux de shiny 1/%u\n", files.shiny_denominator);
     }
 
     config.app_bytes = exheader.app_bytes;

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <random>
 #include <string>
 
 #include "runtime/cheats.h"
@@ -39,8 +40,8 @@ public:
         // patch of code.bin) and cheats.txt (Gateway codes, as Azahar keeps
         // them), cheats.h
         std::string mods;
-        // Pokémon X PID rolls. Zero keeps the game's original logic.
-        uint32_t shiny_rolls = 0;
+        // Pokémon X odds, one in N. Zero keeps the game's original logic.
+        uint32_t shiny_denominator = 0;
     };
     Session();
     ~Session();
@@ -56,6 +57,9 @@ public:
     ExHeader exheader;
     std::string title; // as the game's icon names it, or empty
     Library library;
+    // A single replacement for the PID loop's retry decision, when enabled.
+    uint32_t shiny_address = 0, shiny_denominator = 0;
+    std::minstd_rand shiny_rng;
     std::unique_ptr<Services> services;
     std::unique_ptr<Fs> fs;
     std::unique_ptr<Decomp> decomp;

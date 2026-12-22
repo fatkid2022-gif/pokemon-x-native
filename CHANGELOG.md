@@ -4,8 +4,8 @@
 
 ### [win-v1.0.5](docs/releases/win-v1.0.5.md) · 22 décembre 2026
 
-- Taux de shiny réglable par partie à la création et dans Gérer, avec sept choix pour les parties classiques et randomisées.
-- Musiques et bruitages à vitesse normale en ×2 et ×4. Le ×8 reste muet. De brèves coupures restent possibles en ×4.
+- Taux de shiny réglable par partie à la création et dans Gérer, avec 15 choix et un taux personnalisé de 1 sur 1 à 1 sur 4 096, en classique et en randomisé.
+- Musiques et bruitages à vitesse normale en ×2 et ×4. Le ×8 reste muet. De brèves coupures restent possibles sous charge, notamment en ×4.
 - Conservation du taux d’origine pour les profils Windows existants. La modification du taux préserve la graine et les options de randomisation.
 
 ### win-v1.0.0 · 2 décembre 2026 · stable
@@ -22,8 +22,8 @@
 
 ### [mac-v1.0.5](docs/releases/mac-v1.0.5.md) · 22 décembre 2026 · préversion
 
-- Taux de shiny réglable par partie à la création et dans Gérer, avec sept choix pour les parties classiques et randomisées.
-- Musiques et bruitages à vitesse normale en ×2 et ×4. Le ×8 reste muet. De brèves coupures restent possibles en ×4.
+- Taux de shiny réglable par partie à la création et dans Gérer, avec 15 choix et un taux personnalisé de 1 sur 1 à 1 sur 4 096, en classique et en randomisé.
+- Musiques et bruitages à vitesse normale en ×2 et ×4. Le ×8 reste muet. De brèves coupures restent possibles sous charge, notamment en ×4.
 
 ### mac-v1.0.4 · 2 décembre 2026 · préversion
 

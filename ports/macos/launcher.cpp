@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cfloat>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -24,6 +25,7 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -46,25 +48,22 @@ exec "$@")sh";
 constexpr int slot_count = 5;
 constexpr const char *choices[]{"Pokémon de départ", "Pokémon sauvages", "Équipes des dresseurs",
                                 "Rencontres fixes", "Objets ramassés", "Boutiques spéciales"};
-struct ShinyRate {
-    uint32_t rolls;
-    const char *label;
-};
-// Base odds for the nearest supported ARM immediate, without other bonuses.
-constexpr ShinyRate shiny_rates[]{
-    {0, "Original (1 sur 4 096)"},
-    {4, "Env. 1 sur 1 024"},
-    {16, "Env. 1 sur 256"},
-    {65, "Env. 1 sur 64"},
-    {264, "Env. 1 sur 16"},
-    {1184, "Env. 1 sur 4"},
-    {2848, "Env. 1 sur 2"},
-};
+constexpr uint32_t shiny_rates[]{0, 2048, 1024, 512, 256, 128, 100, 64, 32, 16, 10, 8, 4, 2, 1};
+constexpr size_t custom_shiny_rate = std::size(shiny_rates);
 
-size_t shiny_rate_index(uint32_t rolls) {
-    auto it = std::find_if(std::begin(shiny_rates), std::end(shiny_rates),
-                           [rolls](const ShinyRate &rate) { return rate.rolls == rolls; });
-    return it == std::end(shiny_rates) ? 0 : size_t(it - std::begin(shiny_rates));
+std::string shiny_label(uint32_t denominator) {
+    if (!denominator) return "Original (1 sur 4 096)";
+    auto digits = std::to_string(denominator);
+    if (digits.size() > 3) digits.insert(digits.size() - 3, " ");
+    return "1 sur " + digits;
+}
+
+std::optional<uint32_t> parse_shiny_denominator(std::string_view text) {
+    uint32_t denominator = 0;
+    const auto end = text.data() + text.size();
+    const auto result = std::from_chars(text.data(), end, denominator);
+    if (result.ec != std::errc{} || result.ptr != end || denominator < 1 || denominator > 4096) return std::nullopt;
+    return denominator;
 }
 
 constexpr const char *speed_names[]{"speed_2", "speed_4", "speed_8"};
@@ -139,7 +138,7 @@ struct Profile {
     std::string name;
     int options = 0;
     uint64_t seed = 0;
-    uint32_t shiny_rolls = 0;
+    uint32_t shiny_denominator = 0;
 };
 
 enum class Task { build, randomize, play };
@@ -350,8 +349,13 @@ private:
         if (!(input >> p.options >> p.seed)) return std::nullopt;
         input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
         std::getline(input, p.name);
+        // Two-line profiles predate the setting. The development build used a roll count on line 3.
         uint32_t rolls;
-        if (input >> rolls) p.shiny_rolls = shiny_rates[shiny_rate_index(rolls)].rolls;
+        if (input >> rolls) {
+            std::string denominator;
+            if (input >> denominator) p.shiny_denominator = parse_shiny_denominator(denominator).value_or(0);
+            else p.shiny_denominator = frontend::shiny_denominator_from_rolls(rolls);
+        }
         return p;
     }
 
@@ -369,7 +373,7 @@ private:
 
     static void write_profile(const fs::path &directory, const Profile &p) {
         std::ofstream out(directory / "profile.tmp", std::ios::binary);
-        out << p.options << ' ' << p.seed << '\n' << p.name << '\n' << p.shiny_rolls << '\n';
+        out << p.options << ' ' << p.seed << '\n' << p.name << "\n0\n" << p.shiny_denominator << '\n';
         out.close();
         if (!out) throw std::runtime_error("Impossible d’enregistrer les réglages de la partie.");
         fs::rename(directory / "profile.tmp", directory / "profile.txt");
@@ -487,7 +491,7 @@ private:
         auto settings = settings_;
         const auto directory = slot_dir(profile.index);
         settings.game.user = utf8(directory / "user");
-        settings.game.shiny_rolls = profile.shiny_rolls;
+        settings.game.shiny_denominator = profile.shiny_denominator;
         if (profile.options) {
             if (!fs::is_regular_file(directory / cxi)) throw std::runtime_error("L’image randomisée manque pour cette partie.");
             settings.game.game = utf8(directory / cxi);
@@ -557,7 +561,8 @@ private:
         const auto old_slot = old_save_dir.parent_path().parent_path();
         const auto old_image = old_slot / cxi;
         Profile profile{free, "Partie importée"};
-        if (auto old_profile = read_profile(old_slot, free)) profile.shiny_rolls = old_profile->shiny_rolls;
+        const auto old_profile = read_profile(old_slot, free);
+        if (old_profile) profile.shiny_denominator = old_profile->shiny_denominator;
         const auto draft = data_ / "profiles" / (".draft-" + unique_suffix());
         fs::create_directory(draft);
         try {
@@ -572,7 +577,8 @@ private:
                     throw std::runtime_error("L’image randomisée de la sauvegarde est illisible.");
                 fs::copy_file(old_image, draft / cxi);
                 // The exact pre-generated image keeps the original tirage.
-                profile.options = 1;
+                profile.options = old_profile && old_profile->options ? old_profile->options : 1;
+                if (old_profile) profile.seed = old_profile->seed;
             }
             write_profile(draft, profile);
             fs::rename(draft, slot_dir(free));
@@ -620,11 +626,7 @@ private:
                 if (ImGui::IsItemHovered() && ImGui::CalcTextSize(profile.name.c_str()).x > ImGui::GetContentRegionAvail().x)
                     ImGui::SetTooltip("%s", profile.name.c_str());
                 const char *mode = profile.options ? "Randomisée" : "Classique";
-                if (profile.shiny_rolls) {
-                    ImGui::TextColored(muted, "%s · Shiny %s", mode, shiny_rates[shiny_rate_index(profile.shiny_rolls)].label);
-                } else {
-                    ImGui::TextColored(muted, "%s", mode);
-                }
+                ImGui::TextColored(muted, "%s · Shiny %s", mode, shiny_label(profile.shiny_denominator).c_str());
                 ImGui::TableNextColumn();
                 align_right(202);
                 if (ImGui::Button("Gérer", {82, 38})) edit(profile, false);
@@ -643,7 +645,46 @@ private:
         confirming_ = false;
         std::snprintf(name_.data(), name_.size(), "%s", profile.name.c_str());
         std::fill(options_.begin(), options_.end(), false);
-        shiny_rate_ = shiny_rate_index(profile.shiny_rolls);
+        const auto preset = std::find(std::begin(shiny_rates), std::end(shiny_rates), profile.shiny_denominator);
+        shiny_rate_ = size_t(preset - std::begin(shiny_rates));
+        focus_shiny_ = false;
+        std::snprintf(custom_shiny_.data(), custom_shiny_.size(), "%u",
+                      profile.shiny_denominator ? profile.shiny_denominator : 4096u);
+    }
+
+    std::optional<uint32_t> draw_shiny_rate() {
+        const auto label = [](size_t index) -> std::string {
+            return index == custom_shiny_rate ? "Personnalisé" : shiny_label(shiny_rates[index]);
+        };
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Taux de shiny");
+        ImGui::SameLine();
+        const bool custom = shiny_rate_ == custom_shiny_rate;
+        ImGui::SetNextItemWidth(custom ? -175.0f : -1.0f);
+        if (ImGui::BeginCombo("##shiny", label(shiny_rate_).c_str(), ImGuiComboFlags_HeightLarge)) {
+            for (size_t i = 0; i <= custom_shiny_rate; ++i) {
+                const bool selected = i == shiny_rate_;
+                if (ImGui::Selectable(label(i).c_str(), selected)) shiny_rate_ = i;
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        if (shiny_rate_ != custom_shiny_rate) return shiny_rates[shiny_rate_];
+        if (!custom) {
+            // The input gets space beside the combo on the next frame.
+            focus_shiny_ = true;
+            return std::nullopt;
+        }
+        ImGui::SameLine();
+        ImGui::TextUnformatted("1 sur");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-1);
+        if (std::exchange(focus_shiny_, false)) ImGui::SetKeyboardFocusHere();
+        ImGui::InputTextWithHint("##shiny_n", "1 à 4 096", custom_shiny_.data(), custom_shiny_.size(),
+                                 ImGuiInputTextFlags_AutoSelectAll);
+        const auto denominator = parse_shiny_denominator(custom_shiny_.data());
+        if (!denominator) ImGui::TextColored(warning, "Entre un nombre entier de 1 à 4 096, sans espaces.");
+        return denominator;
     }
 
     void draw_editor() {
@@ -693,16 +734,7 @@ private:
                                "Sans option, la partie sera classique.");
         }
         ImGui::Spacing();
-        ImGui::TextUnformatted("Taux de shiny");
-        ImGui::SetNextItemWidth(-1);
-        if (ImGui::BeginCombo("##shiny", shiny_rates[shiny_rate_].label)) {
-            for (size_t i = 0; i < std::size(shiny_rates); ++i) {
-                const bool selected = i == shiny_rate_;
-                if (ImGui::Selectable(shiny_rates[i].label, selected)) shiny_rate_ = i;
-                if (selected) ImGui::SetItemDefaultFocus();
-            }
-            ImGui::EndCombo();
-        }
+        const auto shiny_denominator = draw_shiny_rate();
         ImGui::Spacing();
         if (!creating_) {
             ImGui::PushStyleColor(ImGuiCol_Text, warning);
@@ -713,7 +745,10 @@ private:
         align_right(252);
         if (ImGui::Button("Annuler", {96, 38})) editing_ = -1;
         ImGui::SameLine();
-        if (primary_button(creating_ ? "Créer et jouer" : "Enregistrer", 144)) {
+        ImGui::BeginDisabled(!shiny_denominator);
+        const bool submit = primary_button(creating_ ? "Créer et jouer" : "Enregistrer", 144);
+        ImGui::EndDisabled();
+        if (submit && shiny_denominator) {
             std::string name = name_.data();
             if (name.find_first_of("\r\n\t") != std::string::npos) {
                 error_ = "Entre un nom sur une seule ligne.";
@@ -727,11 +762,10 @@ private:
                 return;
             }
             name = name.substr(first, name.find_last_not_of(' ') - first + 1);
-            const uint32_t shiny_rolls = shiny_rates[shiny_rate_].rolls;
-            if (creating_) create({editing_, name, flags, 0, shiny_rolls});
+            if (creating_) create({editing_, name, flags, 0, *shiny_denominator});
             else {
                 current->name = name;
-                current->shiny_rolls = shiny_rolls;
+                current->shiny_denominator = *shiny_denominator;
                 write_profile(slot_dir(editing_), *current);
                 editing_ = -1;
             }
@@ -851,6 +885,8 @@ private:
     std::array<char, 112> name_{};
     std::array<bool, 6> options_{};
     size_t shiny_rate_ = 0;
+    std::array<char, 64> custom_shiny_{};
+    bool focus_shiny_ = false;
     int editing_ = -1;
     bool close_ = false, preferences_ = false, creating_ = false, confirming_ = false, settings_invalid_ = false;
 };

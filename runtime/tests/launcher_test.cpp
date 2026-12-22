@@ -72,13 +72,21 @@ int main(int, char **) {
     std::ofstream(toml, std::ios::binary) << "[video]\nno_ghosting = false\n";
     frontend::Settings old;
     CHECK(frontend::load(toml, old, error) && old.port.count("no_ghosting") && old.port["no_ghosting"] == 0);
-    CHECK(old.game.shiny_rolls == 0);
-    old.game.shiny_rolls = 2848;
+    CHECK(old.game.shiny_denominator == 0);
+    old.game.shiny_denominator = 123;
     old.port["speed"] = 3;
     CHECK(frontend::save(toml, old, error));
     frontend::Settings again;
     CHECK(frontend::load(toml, again, error) && again.port == old.port);
-    CHECK(again.game.shiny_rolls == 2848);
+    CHECK(again.game.shiny_denominator == 123);
+    std::ofstream(toml) << "[game]\nshiny_rolls = 2848\n";
+    CHECK(frontend::load(toml, again, error) && again.game.shiny_denominator == 2);
+    std::ofstream(toml) << "[game]\nshiny_rolls = 65\nshiny_denominator = 0\n";
+    CHECK(frontend::load(toml, again, error) && again.game.shiny_denominator == 0);
+    for (auto invalid : {"-1", "4097", "1.5", "'10'"}) {
+        std::ofstream(toml) << "[game]\nshiny_denominator = " << invalid << "\n";
+        CHECK(!frontend::load(toml, again, error));
+    }
     fs::remove(toml);
     runtime::DecompOption option;
     CHECK(runtime::parse_option("option port_speed int 2 1 4 Speed|How fast", option) && option.name == "speed" &&

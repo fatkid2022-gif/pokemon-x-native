@@ -11,6 +11,19 @@
 
 namespace frontend {
 
+// The development launcher stored approximate PID roll counts instead of odds.
+constexpr uint32_t shiny_denominator_from_rolls(uint32_t rolls) {
+    switch (rolls) {
+    case 4: return 1024;
+    case 16: return 256;
+    case 65: return 64;
+    case 264: return 16;
+    case 1184: return 4;
+    case 2848: return 2;
+    default: return 0;
+    }
+}
+
 // the 3DS's buttons, in the order the settings list them, and their bits
 struct Button {
     const char *name;
@@ -32,7 +45,7 @@ struct Settings {
         std::string exheader, code, library, game, update, user, decomp, layouts;
         // the player's own changes: code.ips and cheats.txt (Session::Files)
         std::string mods;
-        uint32_t shiny_rolls = 0; // Pokémon X, zero for the original rate
+        uint32_t shiny_denominator = 0; // Pokémon X, zero for the original rate
         // the font of a port's own UI (port_ui.h), a .ttf; none: ui.ttf
         // beside the player, else ImGui's. ui_art: the folder of its
         // pictures; none: the port's own beside the player

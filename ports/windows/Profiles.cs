@@ -11,37 +11,56 @@ using System.Xml.Linq;
 
 internal sealed class ShinyRate
 {
-    // Keep the same supported PID roll counts as the macOS launcher.
+    internal const int Maximum = 4096;
     internal static readonly ShinyRate[] Choices =
-    {
-        new ShinyRate(0, "Original (1 sur 4 096)"),
-        new ShinyRate(4, "Env. 1 sur 1 024"),
-        new ShinyRate(16, "Env. 1 sur 256"),
-        new ShinyRate(65, "Env. 1 sur 64"),
-        new ShinyRate(264, "Env. 1 sur 16"),
-        new ShinyRate(1184, "Env. 1 sur 4"),
-        new ShinyRate(2848, "Env. 1 sur 2"),
-    };
+        new[] { 0, 2048, 1024, 512, 256, 128, 100, 64, 32, 16, 10, 8, 4, 2, 1 }
+        .Select(n => new ShinyRate(n)).ToArray();
 
-    internal readonly int Rolls;
+    internal readonly int Denominator;
     public string Label { get; private set; }
 
-    private ShinyRate(int rolls, string label)
+    private ShinyRate(int denominator)
     {
-        Rolls = rolls;
-        Label = label;
+        Denominator = denominator;
+        Label = denominator == 0 ? "Original (1 sur 4 096)"
+            : "1 sur " + denominator.ToString("N0", CultureInfo.InvariantCulture).Replace(',', ' ');
     }
 
-    internal static ShinyRate Read(string value)
+    private static ShinyRate FromDenominator(int denominator)
     {
-        int rolls;
-        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out rolls)) return Choices[0];
-        return Array.Find(Choices, rate => rate.Rolls == rolls) ?? Choices[0];
+        return Array.Find(Choices, rate => rate.Denominator == denominator) ?? new ShinyRate(denominator);
+    }
+
+    internal static ShinyRate ParseCustom(string value)
+    {
+        int denominator;
+        if (string.IsNullOrEmpty(value) || value.Any(c => c < '0' || c > '9') ||
+            !int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out denominator) ||
+            denominator < 1 || denominator > Maximum) return null;
+        return FromDenominator(denominator);
+    }
+
+    internal static ShinyRate Read(XElement metadata)
+    {
+        var value = (string)metadata.Attribute("shiny_denominator");
+        if (value != null) return ParseCustom(value) ?? Choices[0];
+
+        // Development builds stored the approximate roll count for each preset.
+        switch ((string)metadata.Attribute("shiny_rolls"))
+        {
+            case "4": return FromDenominator(1024);
+            case "16": return FromDenominator(256);
+            case "65": return FromDenominator(64);
+            case "264": return FromDenominator(16);
+            case "1184": return FromDenominator(4);
+            case "2848": return FromDenominator(2);
+            default: return Choices[0];
+        }
     }
 
     internal Dictionary<string, string> GameValues()
     {
-        return new Dictionary<string, string> { { "shiny_rolls", Rolls.ToString(CultureInfo.InvariantCulture) } };
+        return new Dictionary<string, string> { { "shiny_denominator", Denominator.ToString(CultureInfo.InvariantCulture) } };
     }
 }
 
@@ -144,7 +163,7 @@ internal sealed class Profiles
                 profile.Name = ValidateName((string)document.Attribute("name"));
                 profile.Options = (RandomOptions)((int?)document.Attribute("options") ?? 0);
                 profile.Seed = (long?)document.Attribute("seed") ?? 0;
-                profile.Rate = ShinyRate.Read((string)document.Attribute("shiny_rolls"));
+                profile.Rate = ShinyRate.Read(document);
             }
             if (profile.Options != 0 && !File.Exists(Path.Combine(SlotDirectory(slot), Randomizer.CxiName)))
                 profile.NeedsAttention = true;
@@ -279,7 +298,7 @@ internal sealed class Profiles
     {
         var metadata = new XElement("partie", new XAttribute("name", profile.Name),
             new XAttribute("options", (int)profile.Options), new XAttribute("seed", profile.Seed),
-            new XAttribute("shiny_rolls", profile.Rate.Rolls));
+            new XAttribute("shiny_denominator", profile.Rate.Denominator));
         TomlSettings.Write(Path.Combine(directory, "partie.xml"), new List<string> { metadata.ToString(SaveOptions.DisableFormatting) });
     }
 

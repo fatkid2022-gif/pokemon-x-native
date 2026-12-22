@@ -2,15 +2,15 @@
 
 ## Nouveautés
 
-- Choisis le taux de shiny dans **Nouvelle partie** ou **Gérer**. Les sept choix vont du taux d’origine (1 sur 4 096 hors bonus) à environ 1 sur 2. Le choix reste propre à chaque partie, classique ou randomisée, et conserve sa graine.
+- Choisis le taux de shiny dans **Nouvelle partie** ou **Gérer**. Utilise l’un des 15 choix proposés ou sélectionne **Personnalisé** pour saisir un nombre entier de 1 à 4 096. Par exemple, saisis `123` pour 1 chance sur 123. Le choix reste propre à chaque partie, classique ou randomisée, et conserve sa graine.
 - En ×2 et ×4, la musique et les bruitages gardent leur tempo normal. Par défaut, F6 active le ×2 et F7 le ×4. Répète le raccourci actif pour revenir à ×1. Le ×8 reste muet.
 - Ce build utilise le même moteur et les mêmes préréglages shiny que macOS 1.0.5.
 
 ## Vérifications et limites
 
-Le contrôle automatisé sur Windows x64 couvre le moteur, la cadence audio en ×1, ×2, ×4 puis ×1, le chargement du menu WPF et les sept choix de taux sur des profils de test. La sortie audio et le rendu en combat de cette archive restent à vérifier en jeu sur PC. Des coupures brèves sont possibles en ×4 sous forte charge.
+Le contrôle automatisé sur Windows x64 couvre le moteur, la cadence audio en ×1, ×2, ×4 puis ×1, le chargement du menu WPF et les 15 choix, la saisie personnalisée et la migration des anciens profils de test. La sortie audio et le rendu en combat de cette archive restent à vérifier en jeu sur PC. De brèves coupures audio sont possibles sous forte charge, notamment en ×4.
 
-Le taux modifié s’applique aux nouveaux tirages compatibles. Il ne garantit aucune rencontre et ne supprime pas les restrictions du jeu. Si le code du jeu n’est pas reconnu, sélectionne **Original** pour démarrer sans modification.
+**Original** conserve les règles du jeu, y compris ses bonus. Un taux personnalisé remplace le taux de base pour les nouveaux tirages compatibles. Il ne modifie ni les Pokémon déjà obtenus ni les rencontres verrouillées par le jeu. Les taux très élevés, en particulier 1 sur 1, peuvent ralentir certains chargements. Si le code du jeu n’est pas reconnu, sélectionne **Original** pour démarrer sans modification.
 
 ## Installation et mise à jour
 

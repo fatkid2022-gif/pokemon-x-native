@@ -7,7 +7,7 @@ Port de Pokémon X avec un runtime C/C++ et un rendu Vulkan. Le jeu est compilé
 | Windows x64 | [win-v1.0.5](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/tag/win-v1.0.5) | Release |
 | macOS Apple Silicon | [mac-v1.0.5](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/tag/mac-v1.0.5) | Préversion testée sur Apple Silicon |
 
-Les notes et l’historique sont dans [CHANGELOG.md](CHANGELOG.md). Les deux builds 1.0.5 partagent les mêmes choix de taux shiny et le même moteur audio. En ×2 et ×4, le son garde son tempo normal. Le ×8 reste muet.
+Les notes et l’historique sont dans [CHANGELOG.md](CHANGELOG.md). Sur les deux plateformes, choisis parmi 15 taux shiny ou saisis le tien dans **Gérer → Taux de shiny → Personnalisé**. Saisis par exemple `150` pour 1 chance sur 150. En ×2 et ×4, le son garde son tempo normal. Le ×8 reste muet.
 
 ## Développer
 

@@ -8,7 +8,7 @@
 
 Ouvre ensuite `Pokemon X.exe`. Sur une installation existante, garde le dossier `profiles` et ton `player.toml`, qui contient les chemins locaux du jeu et les réglages. Pour installer Clang dans [MSYS2](https://www.msys2.org/), utilise le terminal CLANG64 et `pacman -S mingw-w64-clang-x86_64-clang`.
 
-Pour changer le taux de shiny, ouvre **Nouvelle partie** ou **Gérer**. Les sept choix sont disponibles avec et sans randomisation. Les profils existants gardent le taux d’origine jusqu’à modification.
+Pour changer le taux de shiny, ouvre **Nouvelle partie** ou **Gérer**. Les 15 choix et le champ **Personnalisé** sont disponibles avec et sans randomisation. Entre un nombre entier de 1 à 4 096 pour fixer le taux à 1 sur ce nombre. Les profils existants gardent le taux d’origine jusqu’à modification.
 
 ## Recompiler les exécutables
 

@@ -263,12 +263,30 @@
                   </StackPanel>
                 </Border>
                 <TextBlock x:Name="EditorRandomSummary" Foreground="{StaticResource Muted}" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,11,0,0" />
-                <DockPanel Margin="0,13,0,0">
+                <Grid Margin="0,13,0,0">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                  </Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                  </Grid.RowDefinitions>
                   <Label Target="{Binding ElementName=EditorShiny}" Content="Taux de shiny" Foreground="{StaticResource Ink}"
                          VerticalAlignment="Center" Padding="0,0,14,0" />
-                  <ComboBox x:Name="EditorShiny" Style="{StaticResource ShortcutCombo}" Height="36" DisplayMemberPath="Label"
+                  <ComboBox x:Name="EditorShiny" Grid.Column="1" Style="{StaticResource ShortcutCombo}" Height="36" DisplayMemberPath="Label"
                             AutomationProperties.Name="Taux de shiny" />
-                </DockPanel>
+                  <StackPanel x:Name="EditorShinyCustom" Grid.Row="1" Grid.Column="1" Orientation="Horizontal"
+                              Margin="0,8,0,0" Visibility="Collapsed">
+                    <Label Target="{Binding ElementName=EditorShinyDenominator}" Content="1 sur"
+                           VerticalAlignment="Center" Foreground="{StaticResource Ink}" Padding="0,0,8,0" />
+                    <TextBox x:Name="EditorShinyDenominator" FontSize="16" Width="78" Padding="6,4" TextAlignment="Center"
+                             Background="#162636" Foreground="{StaticResource Ink}" CaretBrush="{StaticResource Mint}"
+                             BorderBrush="{StaticResource Edge}" AutomationProperties.Name="Taux de shiny personnalisé, 1 sur"
+                             AutomationProperties.HelpText="Nombre entier de 1 à 4 096. À la manette, utilise gauche et droite." />
+                    <TextBlock Text="(1 à 4 096)" VerticalAlignment="Center" Margin="8,0,0,0" Foreground="{StaticResource Muted}" />
+                  </StackPanel>
+                </Grid>
               </StackPanel>
               <StackPanel x:Name="ArchiveConfirmation" Visibility="Collapsed" Margin="0,0,0,9">
                 <TextBlock x:Name="ArchivePrompt" Foreground="{StaticResource Ink}" TextWrapping="Wrap" Margin="0,0,0,7" />

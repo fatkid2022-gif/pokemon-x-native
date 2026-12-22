@@ -657,7 +657,7 @@ int main(int argc, char **argv) {
     if ((g.record || SDL_getenv("RUNTIME_RECORD")) && !recorder.start(config_file, g.user, config.boot_clock_ms, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
-    if (!session.open({g.exheader, g.code, g.library, g.game, g.update, g.user, g.decomp, g.mods, g.shiny_rolls},
+    if (!session.open({g.exheader, g.code, g.library, g.game, g.update, g.user, g.decomp, g.mods, g.shiny_denominator},
                       config, error, on_module)) return fail(error);
     // the scenes, from the port's file
     frontend::Scenes scenes;
