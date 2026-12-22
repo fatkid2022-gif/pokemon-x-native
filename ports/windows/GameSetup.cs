@@ -25,7 +25,9 @@ internal sealed class GameSetup
         foreach (var key in new[] { "game", "library" })
         {
             var name = TomlSettings.StringValue(game, key, "");
-            if (string.IsNullOrWhiteSpace(name) || !File.Exists(Path.Combine(folder, name))) return false;
+            if (string.IsNullOrWhiteSpace(name)) return false;
+            var file = new FileInfo(Path.Combine(folder, name));
+            if (!file.Exists || file.Length == 0) return false;
         }
         return !string.IsNullOrWhiteSpace(TomlSettings.StringValue(game, "user", ""));
     }
@@ -38,7 +40,7 @@ internal sealed class GameSetup
             // A cartridge contains the executable partition at an offset in 512-byte units.
             long offset = 0;
             stream.Position = 0x100;
-            if (Encoding.ASCII.GetString(reader.ReadBytes(4)) == "NCSD")
+            if (stream.Length >= 0x200 && Encoding.ASCII.GetString(reader.ReadBytes(4)) == "NCSD")
             {
                 stream.Position = 0x120;
                 offset = 512L * reader.ReadUInt32();
@@ -61,7 +63,11 @@ internal sealed class GameSetup
             throw new FileNotFoundException("Installation incomplète. Extrais tout le ZIP, y compris le dossier compiler, puis ouvre Pokemon X.exe.");
         var work = Path.Combine(folder, ".setup-" + Guid.NewGuid().ToString("N"));
         token.ThrowIfCancellationRequested();
-        Directory.CreateDirectory(work);
+        try { Directory.CreateDirectory(work); }
+        catch (UnauthorizedAccessException)
+        {
+            throw new IOException("Impossible d’écrire dans ce dossier. Extrais le ZIP dans tes Documents et relance Pokemon X.exe.");
+        }
         try
         {
             var start = new ProcessStartInfo(builder, "build \"" + dump + "\" \"" + work + "\"")
@@ -75,6 +81,7 @@ internal sealed class GameSetup
                 StandardErrorEncoding = Encoding.UTF8,
             };
             start.EnvironmentVariables["CC"] = compiler;
+            start.EnvironmentVariables.Remove("CCACHE");
             start.EnvironmentVariables["PATH"] = Path.GetDirectoryName(compiler) + ";" + Environment.SystemDirectory;
             using (var process = Process.Start(start))
             using (token.Register(() =>

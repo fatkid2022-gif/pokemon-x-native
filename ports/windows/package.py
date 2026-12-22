@@ -25,7 +25,7 @@ FILES = (
 TOOLCHAIN = "llvm-mingw-20261215-ucrt-x86_64"
 TOOLCHAIN_SHA256 = "3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797"
 
-INSTALL = """Pokémon X pour Windows x64
+INSTALL = r"""Pokémon X pour Windows x64
 
 1. Extrais tout le ZIP dans un dossier où tu peux écrire, par exemple C:\Jeux.
 2. Ouvre Pokemon X.exe et clique sur « Choisir le fichier du jeu ».

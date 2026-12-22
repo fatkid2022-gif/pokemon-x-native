@@ -2,6 +2,12 @@
 
 ## Windows
 
+### [win-v1.0.6](docs/releases/win-v1.0.6.md) · 22 décembre 2026
+
+- Première préparation intégrée à `Pokemon X.exe` avec sélection du fichier, vérification du titre, progression et annulation.
+- Clang et l’éditeur de liens sont fournis dans le ZIP. Plus de script PowerShell à exécuter ni de compilateur à installer.
+- Création automatique de `player.toml`, reprise des installations existantes et réparation des chemins manquants si le jeu a été déplacé.
+
 ### [win-v1.0.5](docs/releases/win-v1.0.5.md) · 22 décembre 2026
 
 - Taux de shiny réglable par partie à la création et dans Gérer, avec 15 choix et un taux personnalisé de 1 sur 1 à 1 sur 4 096, en classique et en randomisé.

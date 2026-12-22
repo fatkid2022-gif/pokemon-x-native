@@ -4,8 +4,10 @@ Port de Pokémon X avec un runtime C/C++ et un rendu Vulkan. Le jeu est compilé
 
 | Plateforme | Version actuelle | Statut |
 |---|---|---|
-| Windows x64 | [win-v1.0.5](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/tag/win-v1.0.5) | Release |
+| Windows x64 | [win-v1.0.6](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/tag/win-v1.0.6) | Portable |
 | macOS Apple Silicon | [mac-v1.0.5](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/tag/mac-v1.0.5) | Préversion testée sur Apple Silicon |
+
+**Windows** · [Télécharge le ZIP portable](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/download/win-v1.0.6/Pokemon-X-Windows-x64-1.0.6.zip), extrais-le entièrement et ouvre `Pokemon X.exe`. Choisis ton propre fichier de jeu déchiffré (`.3ds` ou `.cxi`) au premier lancement. Le lanceur inclut le compilateur et prépare le jeu sur ton PC.
 
 Les notes et l’historique sont dans [CHANGELOG.md](CHANGELOG.md). Sur les deux plateformes, choisis parmi 15 taux shiny ou saisis le tien dans **Gérer → Taux de shiny → Personnalisé**. Saisis par exemple `150` pour 1 chance sur 150. En ×2 et ×4, le son garde son tempo normal. Le ×8 reste muet.
 
