@@ -39,6 +39,8 @@ public:
         // patch of code.bin) and cheats.txt (Gateway codes, as Azahar keeps
         // them), cheats.h
         std::string mods;
+        // Pokémon X PID rolls. Zero keeps the game's original logic.
+        uint32_t shiny_rolls = 0;
     };
     Session();
     ~Session();

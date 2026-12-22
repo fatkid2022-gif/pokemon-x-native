@@ -1,6 +1,6 @@
 # Windows x64
 
-Extrais la release stable et prépare ton dump local avec `Prepare-Game.ps1`. Le script utilise Clang ou GCC et propose un sélecteur de fichier. Il accepte aussi les chemins en paramètres. [Release Windows](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/tag/win-v1.0.0)
+À la première installation, extrais la release et prépare ton dump local avec `Prepare-Game.ps1`. Le script utilise Clang ou GCC et propose un sélecteur de fichier. Il accepte aussi les chemins en paramètres. [Release Windows](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/tag/win-v1.0.5)
 
 ```powershell
 .\Prepare-Game.ps1 -Rom 'C:\Jeux\Pokemon X.3ds' -Compiler 'C:\msys64\clang64\bin\clang.exe'
@@ -8,7 +8,11 @@ Extrais la release stable et prépare ton dump local avec `Prepare-Game.ps1`. Le
 
 Ouvre ensuite `Pokemon X.exe`. Sur une installation existante, garde le dossier `profiles` et ton `player.toml`, qui contient les chemins locaux du jeu et les réglages. Pour installer Clang dans [MSYS2](https://www.msys2.org/), utilise le terminal CLANG64 et `pacman -S mingw-w64-clang-x86_64-clang`.
 
+Pour changer le taux de shiny, ouvre **Nouvelle partie** ou **Gérer**. Les sept choix sont disponibles avec et sans randomisation. Les profils existants gardent le taux d’origine jusqu’à modification.
+
 ## Recompiler les exécutables
+
+Le workflow [Windows x64](../.github/workflows/windows.yml) construit et teste le ZIP sur GitHub Actions pour les branches `release/*` ou sur déclenchement manuel. Il utilise les ressources de la version 1.0.0 vérifiées par SHA-256 et recompile le lanceur, la DLL de manette, le moteur et le compilateur. Il ne nécessite aucun dump.
 
 Avec CMake, Ninja, Clang et le Vulkan SDK dans l’environnement, configure le dossier de build une première fois.
 

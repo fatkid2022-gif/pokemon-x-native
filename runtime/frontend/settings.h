@@ -32,6 +32,7 @@ struct Settings {
         std::string exheader, code, library, game, update, user, decomp, layouts;
         // the player's own changes: code.ips and cheats.txt (Session::Files)
         std::string mods;
+        uint32_t shiny_rolls = 0; // Pokémon X, zero for the original rate
         // the font of a port's own UI (port_ui.h), a .ttf; none: ui.ttf
         // beside the player, else ImGui's. ui_art: the folder of its
         // pictures; none: the port's own beside the player

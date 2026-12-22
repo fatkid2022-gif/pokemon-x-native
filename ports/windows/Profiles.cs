@@ -9,6 +9,42 @@ using System.Text;
 using System.Threading;
 using System.Xml.Linq;
 
+internal sealed class ShinyRate
+{
+    // Keep the same supported PID roll counts as the macOS launcher.
+    internal static readonly ShinyRate[] Choices =
+    {
+        new ShinyRate(0, "Original (1 sur 4 096)"),
+        new ShinyRate(4, "Env. 1 sur 1 024"),
+        new ShinyRate(16, "Env. 1 sur 256"),
+        new ShinyRate(65, "Env. 1 sur 64"),
+        new ShinyRate(264, "Env. 1 sur 16"),
+        new ShinyRate(1184, "Env. 1 sur 4"),
+        new ShinyRate(2848, "Env. 1 sur 2"),
+    };
+
+    internal readonly int Rolls;
+    public string Label { get; private set; }
+
+    private ShinyRate(int rolls, string label)
+    {
+        Rolls = rolls;
+        Label = label;
+    }
+
+    internal static ShinyRate Read(string value)
+    {
+        int rolls;
+        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out rolls)) return Choices[0];
+        return Array.Find(Choices, rate => rate.Rolls == rolls) ?? Choices[0];
+    }
+
+    internal Dictionary<string, string> GameValues()
+    {
+        return new Dictionary<string, string> { { "shiny_rolls", Rolls.ToString(CultureInfo.InvariantCulture) } };
+    }
+}
+
 internal sealed class SaveProfile
 {
     internal int Slot;
@@ -16,6 +52,7 @@ internal sealed class SaveProfile
     internal DateTime? LastSaved;
     internal RandomOptions Options;
     internal long Seed;
+    internal ShinyRate Rate = ShinyRate.Choices[0];
     internal bool NeedsAttention;
 }
 
@@ -107,6 +144,7 @@ internal sealed class Profiles
                 profile.Name = ValidateName((string)document.Attribute("name"));
                 profile.Options = (RandomOptions)((int?)document.Attribute("options") ?? 0);
                 profile.Seed = (long?)document.Attribute("seed") ?? 0;
+                profile.Rate = ShinyRate.Read((string)document.Attribute("shiny_rolls"));
             }
             if (profile.Options != 0 && !File.Exists(Path.Combine(SlotDirectory(slot), Randomizer.CxiName)))
                 profile.NeedsAttention = true;
@@ -132,7 +170,7 @@ internal sealed class Profiles
             Guid.NewGuid().ToString("N").Substring(0, 8));
     }
 
-    internal int Create(string name, RandomOptions options, CancellationToken cancellation)
+    internal int Create(string name, RandomOptions options, ShinyRate rate, CancellationToken cancellation)
     {
         RequireIdle();
         name = ValidateName(name);
@@ -143,13 +181,15 @@ internal sealed class Profiles
         var lines = new List<string>(File.ReadAllLines(rootSettings));
         var game = TomlSettings.Read(lines, "game");
         var relative = "profiles/slot-" + slot + "/";
-        var overrides = new Dictionary<string, string> { { "user", TomlSettings.Quote(relative + "user") } };
+        // The shared template can also be the original slot's configuration.
+        var overrides = rate.GameValues();
+        overrides.Add("user", TomlSettings.Quote(relative + "user"));
 
         Directory.CreateDirectory(draft);
         string previous = null;
         try
         {
-            var profile = new SaveProfile { Slot = slot, Name = name, Options = options };
+            var profile = new SaveProfile { Slot = slot, Name = name, Options = options, Rate = rate };
             if (options != 0)
             {
                 foreach (var key in new[] { "code", "exheader", "update", "mods", "decomp" })
@@ -196,12 +236,13 @@ internal sealed class Profiles
         }
     }
 
-    internal void Rename(int slot, string name)
+    internal void Update(int slot, string name, ShinyRate rate)
     {
         RequireIdle();
         var profile = Get(slot);
         if (profile == null) throw new InvalidOperationException("Cette partie est introuvable.");
         profile.Name = ValidateName(name);
+        profile.Rate = rate;
         WriteMetadata(SlotDirectory(slot), profile);
     }
 
@@ -237,7 +278,8 @@ internal sealed class Profiles
     private static void WriteMetadata(string directory, SaveProfile profile)
     {
         var metadata = new XElement("partie", new XAttribute("name", profile.Name),
-            new XAttribute("options", (int)profile.Options), new XAttribute("seed", profile.Seed));
+            new XAttribute("options", (int)profile.Options), new XAttribute("seed", profile.Seed),
+            new XAttribute("shiny_rolls", profile.Rate.Rolls));
         TomlSettings.Write(Path.Combine(directory, "partie.xml"), new List<string> { metadata.ToString(SaveOptions.DisableFormatting) });
     }
 
@@ -248,13 +290,15 @@ internal sealed class Profiles
         var config = SettingsPath(slot);
         if (profile.Options != 0 && !File.Exists(Path.Combine(SlotDirectory(slot), Randomizer.CxiName)))
             throw new FileNotFoundException("Le jeu randomisé de cette partie est introuvable.");
-        if (config == rootSettings) return config;
-
-        var shared = ReadSettings();
         var lines = new List<string>(File.ReadAllLines(config));
-        var update = TomlSettings.Apply(lines, "video", shared.VideoValues());
-        update |= TomlSettings.Apply(lines, "keyboard", shared.ButtonValues());
-        update |= TomlSettings.Apply(lines, "gamepad", shared.SpeedPadValues());
+        var update = TomlSettings.Apply(lines, "game", profile.Rate.GameValues());
+        if (config != rootSettings)
+        {
+            var shared = ReadSettings();
+            update |= TomlSettings.Apply(lines, "video", shared.VideoValues());
+            update |= TomlSettings.Apply(lines, "keyboard", shared.ButtonValues());
+            update |= TomlSettings.Apply(lines, "gamepad", shared.SpeedPadValues());
+        }
         if (update) TomlSettings.Write(config, lines);
         return config;
     }

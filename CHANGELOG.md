@@ -2,6 +2,12 @@
 
 ## Windows
 
+### [win-v1.0.5](docs/releases/win-v1.0.5.md) · 22 décembre 2026
+
+- Taux de shiny réglable par partie à la création et dans Gérer, avec sept choix pour les parties classiques et randomisées.
+- Musiques et bruitages à vitesse normale en ×2 et ×4. Le ×8 reste muet. De brèves coupures restent possibles en ×4.
+- Conservation du taux d’origine pour les profils Windows existants. La modification du taux préserve la graine et les options de randomisation.
+
 ### win-v1.0.0 · 2 décembre 2026 · stable
 
 - Première publication GitHub du build Windows x64 existant.
@@ -13,6 +19,11 @@
 - Le ZIP prépare le jeu localement à partir du dump déchiffré.
 
 ## macOS Apple Silicon
+
+### [mac-v1.0.5](docs/releases/mac-v1.0.5.md) · 22 décembre 2026 · préversion
+
+- Taux de shiny réglable par partie à la création et dans Gérer, avec sept choix pour les parties classiques et randomisées.
+- Musiques et bruitages à vitesse normale en ×2 et ×4. Le ×8 reste muet. De brèves coupures restent possibles en ×4.
 
 ### mac-v1.0.4 · 2 décembre 2026 · préversion
 

@@ -5,6 +5,10 @@
 // thread sets it and wakes the first, which ends the process.
 
 #include "runtime/system.h"
+#include "runtime/services.h"
+
+#include <chrono>
+#include <thread>
 
 #include <cstdio>
 #include <cstdlib>
@@ -175,6 +179,45 @@ void two_threads_meet() {
     CHECK(steps < 20);
 }
 
+// Exercise the real DSP scheduler through its audio pipe, with no game or sound device.
+void realtime_audio_across_speed_changes() {
+    System system({}, lookup, nullptr);
+    Services services(0x0004000000055D00ull);
+    services.realtime_audio = true;
+    auto page = system.memory.allocate(Region::Application, map::PAGE_SIZE);
+    CHECK(page);
+    if (!page) return;
+    Thread thread{};
+    thread.tls = WORD;
+    system.memory.map(WORD, page->paddr, map::PAGE_SIZE, READ | WRITE, MemoryState::Private);
+    CommandBuffer request{system.memory, thread.tls};
+    system.memory.write8(WORD, 0); // initialize
+    request.set(0, header(0xD, 2, 2));
+    request.set(1, 2); // audio pipe
+    request.set(2, 1);
+    request.set(3, descriptor::static_buffer(1, 0));
+    request.set(4, WORD);
+    services.request(system, thread, "dsp::DSP", 0);
+    services.tick(system);
+    CHECK(services.dsp_frames == 1);
+    constexpr uint64_t frame_ticks = CPU_CLOCK_HZ * FRAME_SAMPLES / AUDIO_RATE;
+    const auto start = system.wall_ticks();
+    for (unsigned speed : {1, 2, 4, 1}) {
+        system.set_clock_speed(speed);
+        const auto until = system.wall_ticks() + 20 * frame_ticks;
+        while (system.wall_ticks() < until) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            services.tick(system);
+        }
+        // Drain any frames pending after a scheduler pause on the host.
+        for (int i = 0; i < 24; ++i) services.tick(system);
+        const auto expected = 1 + (system.wall_ticks() - start) / frame_ticks;
+        const auto actual = services.dsp_frames + services.dsp_dropped;
+        CHECK(actual + 1 >= expected && actual <= expected + 1);
+    }
+    CHECK(services.audio.output.size() == services.dsp_frames * 2 * FRAME_SAMPLES);
+}
+
 void memory_layout() {
     Config config;
     System system(config, lookup, nullptr);
@@ -194,6 +237,7 @@ int main() {
     two_threads_meet();
     two_threads_meet_on_fibers();
     memory_layout();
+    realtime_audio_across_speed_changes();
     std::printf(failures ? "%d failure(s)\n" : "system: all passed\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

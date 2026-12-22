@@ -24,6 +24,8 @@ internal sealed class SaveMenu
     private readonly Profiles profiles;
     private readonly List<Button> playButtons = new List<Button>();
     private readonly Dictionary<RandomOptions, CheckBox> randomChoices = new Dictionary<RandomOptions, CheckBox>();
+    private readonly ComboBox editorShiny;
+    private readonly List<ComboBox> gamepadLists = new List<ComboBox>();
     private readonly Dictionary<Binding, Button> keyButtons = new Dictionary<Binding, Button>();
     private readonly Dictionary<Binding, ComboBox> speedPadControls = new Dictionary<Binding, ComboBox>();
     private readonly KeyboardScancodes scancodes = new KeyboardScancodes();
@@ -82,6 +84,9 @@ internal sealed class SaveMenu
         ConnectChoice("ResolutionNative", "resolution", "'native'");
         ConnectChoice("Resolution1080", "resolution", "'1920x1080'");
 
+        editorShiny = Find<ComboBox>("EditorShiny");
+        editorShiny.ItemsSource = ShinyRate.Choices;
+        gamepadLists.Add(editorShiny);
         ConnectProfiles();
         AddBindings(Find<StackPanel>("CircleControls"), GameSettings.Circle, "Stick");
         AddBindings(Find<StackPanel>("DpadControls"), GameSettings.DPad, "Croix");
@@ -167,7 +172,7 @@ internal sealed class SaveMenu
             return;
         }
 
-        foreach (var list in speedPadControls.Values)
+        foreach (var list in gamepadLists)
         {
             if (!list.IsDropDownOpen) continue;
             if ((input & (PadInput.Back | PadInput.Confirm)) != 0) list.IsDropDownOpen = false;
@@ -287,9 +292,13 @@ internal sealed class SaveMenu
             : "À commencer";
         if (profile.Options != 0) detail = profile.LastSaved.HasValue ? "Partie randomisée" : "Randomisée, à commencer";
         if (profile.NeedsAttention) detail = "Partie à vérifier";
+        var subtitle = detail;
+        if (!profile.NeedsAttention && profile.Rate.Rolls != 0)
+            subtitle = (profile.Options != 0 ? "Randomisée" : "Classique") + " · Shiny " + profile.Rate.Label.ToLower(French);
         labels.Children.Add(new TextBlock
         {
-            Text = detail, FontSize = 12, Foreground = muted, Margin = new Thickness(0, 2, 0, 0),
+            Text = subtitle, ToolTip = subtitle == detail ? detail : subtitle + "\n" + detail,
+            FontSize = 12, Foreground = muted, Margin = new Thickness(0, 2, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
         });
         row.Children.Add(labels);
@@ -340,6 +349,7 @@ internal sealed class SaveMenu
         confirmingArchive = false;
         var name = Find<TextBox>("EditorName");
         name.Text = profile != null ? profile.Name : "Partie " + slot;
+        editorShiny.SelectedItem = profile != null ? profile.Rate : ShinyRate.Choices[0];
         foreach (var choice in randomChoices.Values) choice.IsChecked = false;
         UpdateRandomHint();
 
@@ -426,12 +436,13 @@ internal sealed class SaveMenu
     {
         if (generation != null || playing) return;
         var name = Find<TextBox>("EditorName").Text;
+        var rate = editorShiny.SelectedItem as ShinyRate ?? ShinyRate.Choices[0];
         try
         {
             if (editedProfile != null)
             {
                 if (confirmingArchive) profiles.Archive(editedProfile.Slot);
-                else profiles.Rename(editedProfile.Slot, name);
+                else profiles.Update(editedProfile.Slot, name, rate);
                 CloseEditor();
                 return;
             }
@@ -442,7 +453,7 @@ internal sealed class SaveMenu
             try
             {
                 var token = generation.Token;
-                var slot = await Task.Run(() => profiles.Create(name, options, token));
+                var slot = await Task.Run(() => profiles.Create(name, options, rate, token));
                 CloseEditor();
                 if (!closeAfterGeneration) Play(slot);
             }
@@ -581,6 +592,7 @@ internal sealed class SaveMenu
                     StorePadShortcut(binding, choice.Value);
             };
             speedPadControls.Add(binding, pad);
+            gamepadLists.Add(pad);
             Grid.SetRow(label, row);
             Grid.SetRow(keyboard, row);
             Grid.SetRow(pad, row);

@@ -72,10 +72,13 @@ int main(int, char **) {
     std::ofstream(toml, std::ios::binary) << "[video]\nno_ghosting = false\n";
     frontend::Settings old;
     CHECK(frontend::load(toml, old, error) && old.port.count("no_ghosting") && old.port["no_ghosting"] == 0);
+    CHECK(old.game.shiny_rolls == 0);
+    old.game.shiny_rolls = 2848;
     old.port["speed"] = 3;
     CHECK(frontend::save(toml, old, error));
     frontend::Settings again;
     CHECK(frontend::load(toml, again, error) && again.port == old.port);
+    CHECK(again.game.shiny_rolls == 2848);
     fs::remove(toml);
     runtime::DecompOption option;
     CHECK(runtime::parse_option("option port_speed int 2 1 4 Speed|How fast", option) && option.name == "speed" &&

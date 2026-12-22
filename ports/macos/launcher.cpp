@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -44,6 +46,27 @@ exec "$@")sh";
 constexpr int slot_count = 5;
 constexpr const char *choices[]{"Pokémon de départ", "Pokémon sauvages", "Équipes des dresseurs",
                                 "Rencontres fixes", "Objets ramassés", "Boutiques spéciales"};
+struct ShinyRate {
+    uint32_t rolls;
+    const char *label;
+};
+// Base odds for the nearest supported ARM immediate, without other bonuses.
+constexpr ShinyRate shiny_rates[]{
+    {0, "Original (1 sur 4 096)"},
+    {4, "Env. 1 sur 1 024"},
+    {16, "Env. 1 sur 256"},
+    {65, "Env. 1 sur 64"},
+    {264, "Env. 1 sur 16"},
+    {1184, "Env. 1 sur 4"},
+    {2848, "Env. 1 sur 2"},
+};
+
+size_t shiny_rate_index(uint32_t rolls) {
+    auto it = std::find_if(std::begin(shiny_rates), std::end(shiny_rates),
+                           [rolls](const ShinyRate &rate) { return rate.rolls == rolls; });
+    return it == std::end(shiny_rates) ? 0 : size_t(it - std::begin(shiny_rates));
+}
+
 constexpr const char *speed_names[]{"speed_2", "speed_4", "speed_8"};
 constexpr const char *speed_labels[]{"×2", "×4", "×8"};
 constexpr ImVec4 accent{.59f, .83f, 1.0f, 1.0f};
@@ -116,6 +139,7 @@ struct Profile {
     std::string name;
     int options = 0;
     uint64_t seed = 0;
+    uint32_t shiny_rolls = 0;
 };
 
 enum class Task { build, randomize, play };
@@ -317,11 +341,17 @@ private:
     bool store() { return save_settings(data_ / "player.toml", settings_, error_); }
 
     std::optional<Profile> slot(int i) const {
-        std::ifstream input(slot_dir(i) / "profile.txt");
+        return read_profile(slot_dir(i), i);
+    }
+
+    static std::optional<Profile> read_profile(const fs::path &directory, int i) {
+        std::ifstream input(directory / "profile.txt");
         Profile p{i, ""};
         if (!(input >> p.options >> p.seed)) return std::nullopt;
-        input.ignore(1);
+        input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
         std::getline(input, p.name);
+        uint32_t rolls;
+        if (input >> rolls) p.shiny_rolls = shiny_rates[shiny_rate_index(rolls)].rolls;
         return p;
     }
 
@@ -339,9 +369,9 @@ private:
 
     static void write_profile(const fs::path &directory, const Profile &p) {
         std::ofstream out(directory / "profile.tmp", std::ios::binary);
-        out << p.options << ' ' << p.seed << '\n' << p.name << '\n';
+        out << p.options << ' ' << p.seed << '\n' << p.name << '\n' << p.shiny_rolls << '\n';
         out.close();
-        if (!out) throw std::runtime_error("Impossible d’enregistrer le nom de la partie.");
+        if (!out) throw std::runtime_error("Impossible d’enregistrer les réglages de la partie.");
         fs::rename(directory / "profile.tmp", directory / "profile.txt");
     }
 
@@ -457,6 +487,7 @@ private:
         auto settings = settings_;
         const auto directory = slot_dir(profile.index);
         settings.game.user = utf8(directory / "user");
+        settings.game.shiny_rolls = profile.shiny_rolls;
         if (profile.options) {
             if (!fs::is_regular_file(directory / cxi)) throw std::runtime_error("L’image randomisée manque pour cette partie.");
             settings.game.game = utf8(directory / cxi);
@@ -526,6 +557,7 @@ private:
         const auto old_slot = old_save_dir.parent_path().parent_path();
         const auto old_image = old_slot / cxi;
         Profile profile{free, "Partie importée"};
+        if (auto old_profile = read_profile(old_slot, free)) profile.shiny_rolls = old_profile->shiny_rolls;
         const auto draft = data_ / "profiles" / (".draft-" + unique_suffix());
         fs::create_directory(draft);
         try {
@@ -587,7 +619,12 @@ private:
                 ImGui::TextUnformatted(profile.name.c_str());
                 if (ImGui::IsItemHovered() && ImGui::CalcTextSize(profile.name.c_str()).x > ImGui::GetContentRegionAvail().x)
                     ImGui::SetTooltip("%s", profile.name.c_str());
-                ImGui::TextColored(muted, "%s", profile.options ? "Randomisée" : "Classique");
+                const char *mode = profile.options ? "Randomisée" : "Classique";
+                if (profile.shiny_rolls) {
+                    ImGui::TextColored(muted, "%s · Shiny %s", mode, shiny_rates[shiny_rate_index(profile.shiny_rolls)].label);
+                } else {
+                    ImGui::TextColored(muted, "%s", mode);
+                }
                 ImGui::TableNextColumn();
                 align_right(202);
                 if (ImGui::Button("Gérer", {82, 38})) edit(profile, false);
@@ -606,6 +643,7 @@ private:
         confirming_ = false;
         std::snprintf(name_.data(), name_.size(), "%s", profile.name.c_str());
         std::fill(options_.begin(), options_.end(), false);
+        shiny_rate_ = shiny_rate_index(profile.shiny_rolls);
     }
 
     void draw_editor() {
@@ -655,6 +693,17 @@ private:
                                "Sans option, la partie sera classique.");
         }
         ImGui::Spacing();
+        ImGui::TextUnformatted("Taux de shiny");
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::BeginCombo("##shiny", shiny_rates[shiny_rate_].label)) {
+            for (size_t i = 0; i < std::size(shiny_rates); ++i) {
+                const bool selected = i == shiny_rate_;
+                if (ImGui::Selectable(shiny_rates[i].label, selected)) shiny_rate_ = i;
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::Spacing();
         if (!creating_) {
             ImGui::PushStyleColor(ImGuiCol_Text, warning);
             if (ImGui::Button("Archiver", {104, 38})) confirming_ = true;
@@ -678,9 +727,11 @@ private:
                 return;
             }
             name = name.substr(first, name.find_last_not_of(' ') - first + 1);
-            if (creating_) create({editing_, name, flags});
+            const uint32_t shiny_rolls = shiny_rates[shiny_rate_].rolls;
+            if (creating_) create({editing_, name, flags, 0, shiny_rolls});
             else {
                 current->name = name;
+                current->shiny_rolls = shiny_rolls;
                 write_profile(slot_dir(editing_), *current);
                 editing_ = -1;
             }
@@ -799,6 +850,7 @@ private:
     std::string error_, key_;
     std::array<char, 112> name_{};
     std::array<bool, 6> options_{};
+    size_t shiny_rate_ = 0;
     int editing_ = -1;
     bool close_ = false, preferences_ = false, creating_ = false, confirming_ = false, settings_invalid_ = false;
 };
@@ -814,7 +866,7 @@ SDL_Texture *load_art(SDL_Renderer *renderer, const fs::path &file) {
 } // namespace
 
 int main(int, char **) {
-    SDL_SetAppMetadata("Pokémon X", "1.0.4", "local.bergamota.pokemon-x");
+    SDL_SetAppMetadata("Pokémon X", "1.0.5", "local.bergamota.pokemon-x");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 1;
     SDL_Window *window = nullptr;
     SDL_Renderer *renderer = nullptr;

@@ -1,0 +1,103 @@
+name: Windows x64
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      CCACHE_DIR: ${{ github.workspace }}\.ccache
+      CCACHE_MAXSIZE: 512M
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the original launcher resources and randomizer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download win-v1.0.0 -p 'Pokemon-X-Windows-x64-1.0.0.zip' -O base.zip
+          if ((Get-FileHash base.zip).Hash -ne 'a6bcfd6c5020e3d83b7f8e2ee74ecdc352a9b34577b7b1f72b00a1526df9f04b') {
+            throw 'Unexpected Windows base archive'
+          }
+          Expand-Archive base.zip base
+
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        id: msys
+        with:
+          msystem: CLANG64
+          install: >-
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-ccache
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-shaderc
+            mingw-w64-clang-x86_64-vulkan-loader
+            mingw-w64-clang-x86_64-vulkan-headers
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: clang64-${{ github.sha }}
+          restore-keys: clang64-
+
+      - name: Configure the shared runtime
+        run: |
+          $bin = "${{ steps.msys.outputs.msys2-location }}\clang64\bin"
+          $env:PATH = "$bin;$env:PATH"
+          $bin >> $env:GITHUB_PATH
+          cmake -S runtime -B .build/windows -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ `
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache `
+            -DRUNTIME_AAC=ON -DRUNTIME_VULKAN=ON `
+            "-DVulkan_INCLUDE_DIR=$bin/../include" "-DVulkan_LIBRARY=$bin/../lib/libvulkan-1.dll.a" `
+            "-DVulkan_GLSLC_EXECUTABLE=$bin/glslc.exe"
+
+      - name: Build Windows runtime and tests
+        run: cmake --build .build/windows --parallel 4
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && hashFiles('.ccache/**') != ''
+        with:
+          path: .ccache
+          key: clang64-${{ github.sha }}
+
+      - name: Test Windows runtime
+        run: ctest --test-dir .build/windows --output-on-failure --timeout 90
+
+      - name: Build and verify WPF launcher
+        shell: powershell
+        run: |
+          $base = (Resolve-Path 'base/Pokemon X').Path
+          ./ports/windows/Build.ps1 -BaseApp $base
+          Copy-Item 'dist/windows/Pokemon X.exe','dist/windows/launcher-gamepad.dll','.build/windows/player.exe' $base -Force
+          $bin = Split-Path (Get-Command clang.exe).Source
+          Copy-Item "$bin/libc++.dll","$bin/libunwind.dll" $base -Force
+          ./ports/windows/Test-Launcher.ps1 -BaseApp $base
+
+      - name: Package clean Windows archive
+        run: |
+          $exe = Get-Item 'base/Pokemon X/Pokemon X.exe'
+          $info = $exe.VersionInfo
+          $version = "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart)"
+          if ($env:GITHUB_REF_NAME -like 'release/*' -and $env:GITHUB_REF_NAME -ne "release/$version") {
+            throw "Launcher version $version does not match the release branch"
+          }
+          python ports/windows/package.py $exe.DirectoryName .build/windows/3dsrecomp.exe "dist/Pokemon-X-Windows-x64-$version.zip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-FileHash dist/*.zip
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64
+          path: dist/Pokemon-X-Windows-x64-*.zip
+          compression-level: 0
+          if-no-files-found: error

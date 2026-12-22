@@ -80,6 +80,7 @@ bool load(const std::filesystem::path &path, Settings &s, std::string &error) {
     get(t, "game", "decomp", s.game.decomp);
     get(t, "game", "layouts", s.game.layouts);
     get(t, "game", "mods", s.game.mods);
+    get(t, "game", "shiny_rolls", s.game.shiny_rolls);
     get(t, "game", "ui_font", s.game.ui_font);
     get(t, "game", "ui_art", s.game.ui_art);
     get(t, "game", "record", s.game.record);
@@ -149,6 +150,7 @@ bool save(const std::filesystem::path &path, const Settings &s, std::string &err
                              {"decomp", s.game.decomp},
                              {"layouts", s.game.layouts},
                              {"mods", s.game.mods},
+                             {"shiny_rolls", int64_t(s.game.shiny_rolls)},
                              {"ui_font", s.game.ui_font},
                              {"ui_art", s.game.ui_art},
                              {"record", s.game.record}}},

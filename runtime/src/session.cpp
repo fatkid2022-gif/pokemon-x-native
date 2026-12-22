@@ -2,9 +2,12 @@
 
 #include "runtime/session.h"
 
+#include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <span>
 
 #include "runtime/cheats.h"
 
@@ -27,6 +30,33 @@ std::filesystem::path path_of(const std::string &utf8) { return std::filesystem:
 std::vector<uint8_t> read_file(const std::string &path) {
     std::ifstream in(path_of(path), std::ios::binary);
     return {std::istreambuf_iterator<char>(in), {}};
+}
+
+bool patch_xy_shiny_rolls(std::span<uint8_t> text, uint32_t rolls, std::string &error) {
+    // pk3DS ShinyRate.cs identifies the PID roll loop by its ARM instructions:
+    // LDRB r0,[r4,#0x23]; ADD r5,r5,#1; CMP r0,r5; BGT back to the roll.
+    // Change the count load only. The original loop and shiny checks remain.
+    constexpr uint8_t loop[] = {
+        0x23, 0x00, 0xD4, 0xE5, 0x01, 0x50, 0x85, 0xE2,
+        0x05, 0x00, 0x50, 0xE1, 0xDE, 0xFF, 0xFF, 0xCA,
+    };
+    auto instruction = std::search(text.begin(), text.end(), std::begin(loop), std::end(loop));
+    if (instruction == text.end() || (instruction - text.begin()) % 4 != 0 ||
+        std::search(instruction + 4, text.end(), std::begin(loop), std::end(loop)) != text.end()) {
+        error = "Taux de shiny indisponible : la routine d’origine n’a pas été reconnue dans le code de Pokémon X.";
+        return false;
+    }
+
+    // ARM MOV encodes an 8-bit value rotated right by an even number of bits.
+    for (uint32_t rotation = 0; rotation < 16; ++rotation) {
+        const uint32_t immediate = std::rotl(rolls, int(rotation * 2));
+        if (immediate > 0xFF) continue;
+        const uint32_t mov = 0xE3A00000 | (rotation << 8) | immediate;
+        for (int byte = 0; byte < 4; ++byte) instruction[byte] = uint8_t(mov >> (8 * byte));
+        return true;
+    }
+    error = "Taux de shiny invalide : le nombre de tirages ne peut pas être encodé.";
+    return false;
 }
 
 } // namespace
@@ -101,6 +131,23 @@ bool Session::open(const Files &files, Config config, std::string &error,
     if (!library.open(library_path, error)) {
         error += "\n(recompile the game first: 3dsrecomp build, or the port's launcher)";
         return false;
+    }
+    if (files.shiny_rolls) {
+        if (exheader.program_id != 0x0004000000055D00ull || files.shiny_rolls > 4096) {
+            error = "Taux de shiny invalide pour ce jeu.";
+            return false;
+        }
+        if (!library.has_origins()) {
+#ifdef _WIN32
+            error = "Pour modifier le taux de shiny, sauvegarde player.toml et recompile Pokémon X avec Prepare-Game.ps1.";
+#else
+            error = "Recompile Pokémon X depuis le lanceur pour pouvoir modifier le taux de shiny.";
+#endif
+            return false;
+        }
+        auto text = std::span<uint8_t>(code).first(std::min<size_t>(code.size(), exheader.text.size));
+        if (!patch_xy_shiny_rolls(text, files.shiny_rolls, error)) return false;
+        std::printf("Pokémon X : %u tirages pour le taux de shiny\n", files.shiny_rolls);
     }
 
     config.app_bytes = exheader.app_bytes;

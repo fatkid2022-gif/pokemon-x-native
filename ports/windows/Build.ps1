@@ -34,7 +34,7 @@ try {
     & $clang -O2 -shared -static "-I$sdl/sdl3-src/include" Gamepad.c "$sdl/sdl3-build/libSDL3.a" @gamepadFlags -o "$stage/launcher-gamepad.dll"
     if ($LASTEXITCODE -ne 0) { throw "Gamepad compilation failed ($LASTEXITCODE)." }
 
-    & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /utf8output `
+    & (Join-Path $framework 'csc.exe') /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /utf8output `
         "/out:$stage\Pokemon X.exe" "/win32icon:$base\Pokemon X.ico" `
         "/reference:$wpf\PresentationFramework.dll" "/reference:$wpf\PresentationCore.dll" `
         "/reference:$wpf\WindowsBase.dll" "/reference:$framework\System.Xaml.dll" /reference:System.Xml.Linq.dll `

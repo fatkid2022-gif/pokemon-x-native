@@ -1,10 +1,12 @@
-# Tester le son en ×2 et ×4 sur Mac
+# Tester le son en ×2 et ×4 sur Windows et Mac
 
-Depuis ton clone, avec les dépendances décrites dans le [guide macOS](MACOS.md) et Pokémon X installé dans Applications, lance ces commandes.
+Sur Windows, ouvre `Pokemon X.exe` depuis [l’installation préparée](WINDOWS.md) et passe aux étapes numérotées. Sur Mac, ouvre le lanceur installé.
+
+Pour tester depuis ton clone sur Mac, avec les dépendances décrites dans le [guide macOS](MACOS.md) et Pokémon X installé dans Applications, lance ces commandes.
 
 ```bash
 git fetch origin
-git switch experiment/audio-vitesse
+git switch main
 git pull --ff-only
 ./ports/macos/build.sh
 open "dist/Pokémon X Dev.app"
