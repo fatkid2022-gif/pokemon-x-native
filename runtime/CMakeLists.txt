@@ -355,6 +355,10 @@ if(RUNTIME_PLAYER)
     target_include_directories(launcher_test PRIVATE include launcher ${LAUNCHER_GEN})
     target_link_libraries(launcher_test PRIVATE SDL3::SDL3-static imgui tomlplusplus::tomlplusplus)
     add_test(NAME launcher COMMAND launcher_test)
+    add_executable(input_test tests/input_test.cpp frontend/settings.cpp)
+    target_include_directories(input_test PRIVATE frontend)
+    target_link_libraries(input_test PRIVATE recomp_runtime SDL3::SDL3-static tomlplusplus::tomlplusplus)
+    add_test(NAME input COMMAND input_test)
     # Android: one program, libmain.so (SDL's activity loads it and runs its
     # SDL_main), the launcher and then the player (frontend/android_main.cpp);
     # 3dsrecomp an executable the APK carries as lib3dsrecomp.so (sdk/android.py)

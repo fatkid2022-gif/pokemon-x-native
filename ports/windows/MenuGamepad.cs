@@ -27,7 +27,7 @@ internal sealed class MenuGamepad
         this.onInput = onInput;
         timer = new DispatcherTimer(DispatcherPriority.Input, dispatcher)
         {
-            Interval = TimeSpan.FromMilliseconds(33),
+            Interval = TimeSpan.FromMilliseconds(8),
         };
         timer.Tick += ReadInput;
     }
@@ -63,6 +63,9 @@ internal sealed class MenuGamepad
     private void ReadInput(object sender, EventArgs args)
     {
         var state = ReadGamepad();
+        // Poll quickly during navigation, but avoid frequent device scans with no pad.
+        var interval = TimeSpan.FromMilliseconds(state < 0 ? 250 : 8);
+        if (timer.Interval != interval) timer.Interval = interval;
         // Wait for a neutral state after a connection or returning from the game.
         if (state < 0)
         {

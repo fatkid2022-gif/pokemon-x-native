@@ -39,20 +39,34 @@ public:
     }
 
     unsigned gamepad(SDL_Gamepad *pad, bool active) {
-        const uint64_t now = SDL_GetTicks();
         const SDL_JoystickID device = pad ? SDL_GetGamepadID(pad) : 0;
         uint32_t held = 0;
         if (device)
             for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; ++i)
                 if (SDL_GetGamepadButton(pad, SDL_GamepadButton(i))) held |= bit(SDL_GamepadButton(i));
+        return update(device, held, active, SDL_GetTicks());
+    }
+
+    // Apply button events in order so a complete tap or speed chord between
+    // two polls takes the same path as a held button.
+    unsigned event(const SDL_GamepadButtonEvent &e, bool active) {
+        const auto mask = bit(SDL_GamepadButton(e.button));
+        uint32_t held = e.which == device_ ? previous_ : 0;
+        return update(e.which, e.down ? held | mask : held & ~mask, active, SDL_GetTicks());
+    }
+
+    bool game_button(SDL_GamepadButton button) const { return (buttons_ & bit(button)) != 0; }
+
+private:
+    unsigned update(SDL_JoystickID device, uint32_t held, bool active, uint64_t now) {
         if (!device || device != device_ || !active) {
             device_ = device;
             previous_ = held;
             blocked_ = 0;
             back_since_ = now;
-            tap_until_ = 0;
-            chord_used_ = false;
+            chord_used_ = !active;
             buttons_ = active ? held & ~singles_ : 0;
+            if (uses_back_) buttons_ &= ~back;
             return 0;
         }
 
@@ -63,7 +77,6 @@ public:
         if (pressed & back) {
             back_since_ = now;
             chord_used_ = false;
-            tap_until_ = 0;
         }
 
         unsigned speed = 0;
@@ -76,22 +89,18 @@ public:
             break;
         }
 
+        const bool sent_back = (buttons_ & back) != 0;
         buttons_ = held & ~(blocked_ | singles_);
         // Give a chord a short head start over a plain Select press. Deliver a
         // standalone tap on release so quick taps still reach the game.
         if (uses_back_) {
             constexpr uint64_t chord_grace_ms = 140;
             if ((held & back) && now - back_since_ < chord_grace_ms) buttons_ &= ~back;
-            if (released_back && !chord_used_ && now - back_since_ < chord_grace_ms)
-                tap_until_ = now + 50;
-            if (now < tap_until_) buttons_ |= back;
+            if (released_back && !chord_used_ && !sent_back) buttons_ |= back;
         }
         return speed;
     }
 
-    bool game_button(SDL_GamepadButton button) const { return (buttons_ & bit(button)) != 0; }
-
-private:
     static_assert(SDL_GAMEPAD_BUTTON_COUNT <= 32);
     static constexpr uint32_t back = uint32_t{1} << SDL_GAMEPAD_BUTTON_BACK;
     static uint32_t bit(SDL_GamepadButton button) {
@@ -102,7 +111,7 @@ private:
     std::array<Trigger, 3> triggers_{};
     SDL_JoystickID device_ = 0;
     uint32_t previous_ = 0, blocked_ = 0, singles_ = 0, buttons_ = 0;
-    uint64_t back_since_ = 0, tap_until_ = 0;
+    uint64_t back_since_ = 0;
     bool uses_back_ = false, chord_used_ = false;
 };
 

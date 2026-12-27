@@ -5,12 +5,17 @@
 #include "impl.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 
 namespace runtime {
 
 namespace {
+
+// Keep SDL on the window thread. A wait can span an entire display refresh,
+// sometimes several. On a timeout let the player update HID before retrying.
+constexpr uint64_t INPUT_SLICE_NS = 2'000'000;
 
 const uint32_t PRESENT_VERT[] = {
 #include "present.vert.inc"
@@ -395,15 +400,21 @@ bool VulkanPresenter::make_swapchain(const View &view, bool paced) {
     return true;
 }
 
-void VulkanPresenter::wait_shown() {
+void VulkanPresenter::wait_shown(const Pump &pump) {
     if (!paced_ || !swapchain_ || !present_id_ || !error.empty()) return;
     // local: with a depth, the one that many before the last
     if (present_id_ <= uint64_t(depth_)) return;
     // at most a little over two refreshes (a window hidden shows nothing)
-    vkWaitForPresentKHR(renderer_.impl_->device, swapchain_, present_id_ - uint64_t(depth_), 40000000ull);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(40);
+    while (vkWaitForPresentKHR(renderer_.impl_->device, swapchain_, present_id_ - uint64_t(depth_),
+                               pump ? INPUT_SLICE_NS : 40000000ull) == VK_TIMEOUT) {
+        if (!pump || std::chrono::steady_clock::now() >= deadline) break;
+        pump();
+    }
 }
 
-void VulkanPresenter::present(const Frame *frame, const View &view, const std::function<void(VkCommandBuffer)> &overlay) {
+void VulkanPresenter::present(const Frame *frame, const View &view, const std::function<void(VkCommandBuffer)> &overlay,
+                              const Pump &pump) {
     VulkanRenderer::Impl &d = *renderer_.impl_;
     if (!surface_ || !error.empty()) return;
     if (frame) {
@@ -419,9 +430,19 @@ void VulkanPresenter::present(const Frame *frame, const View &view, const std::f
         if (!make_swapchain(view, paced)) return;
     }
     InFlight &f = flight_[at_];
-    vkWaitForFences(d.device, 1, &f.fence, VK_TRUE, UINT64_MAX);
+    auto wait = [&](auto operation) {
+        if (!pump) return operation(UINT64_MAX);
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(40);
+        VkResult result;
+        while ((result = operation(INPUT_SLICE_NS)) == VK_TIMEOUT && std::chrono::steady_clock::now() < deadline)
+            pump();
+        return result;
+    };
+    if (wait([&](uint64_t ns) { return vkWaitForFences(d.device, 1, &f.fence, VK_TRUE, ns); }) != VK_SUCCESS) return;
     uint32_t index = 0;
-    VkResult acquired = vkAcquireNextImageKHR(d.device, swapchain_, UINT64_MAX, f.acquired, VK_NULL_HANDLE, &index);
+    VkResult acquired = wait([&](uint64_t ns) {
+        return vkAcquireNextImageKHR(d.device, swapchain_, ns, f.acquired, VK_NULL_HANDLE, &index);
+    });
     if (acquired == VK_ERROR_OUT_OF_DATE_KHR) {
         make_swapchain(view, paced);
         return;

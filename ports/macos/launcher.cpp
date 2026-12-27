@@ -822,7 +822,8 @@ private:
         }
         ImGui::Separator();
         changed |= ImGui::Checkbox("Synchronisation verticale (VSync)", &settings_.video.vsync);
-        ImGui::TextColored(muted, "Réduit le déchirement de l'image pendant le jeu.");
+        ImGui::TextColored(muted, "Désactive la VSync pour réduire le délai si les commandes semblent lentes.");
+        ImGui::TextColored(muted, "Réactive-la si l’image se déchire.");
         if (changed) store();
     }
 
@@ -902,7 +903,7 @@ SDL_Texture *load_art(SDL_Renderer *renderer, const fs::path &file) {
 } // namespace
 
 int main(int, char **) {
-    SDL_SetAppMetadata("Pokémon X", "1.0.5", "local.bergamota.pokemon-x");
+    SDL_SetAppMetadata("Pokémon X", "1.0.7", "local.bergamota.pokemon-x");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 1;
     SDL_Window *window = nullptr;
     SDL_Renderer *renderer = nullptr;

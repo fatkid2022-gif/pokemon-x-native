@@ -1,0 +1,72 @@
+name: macOS Apple Silicon
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['release/*']
+    paths: ['runtime/**', 'ports/macos/**', '.github/workflows/macos.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      CMAKE_BUILD_PARALLEL_LEVEL: '3'
+      VERSION: '1.0.7'
+      BUILD_NUMBER: '7'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch and verify the previous app and bundled tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(uname -m)" = arm64
+          gh release download mac-v1.0.5 -p 'Pokemon-X-macOS-ARM64-1.0.5.zip' -O base.zip
+          echo '43a7bb48b16d0d9ca98e4ac02c3f22880029af3f473e5045855e82afc5ff9f41  base.zip' | shasum -a 256 -c -
+          ditto -x -k base.zip base
+          codesign --verify --deep --strict 'base/Pokémon X.app'
+          test "$BUILD_NUMBER" -gt "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' 'base/Pokémon X.app/Contents/Info.plist')"
+
+      - name: Build native executables and run runtime tests
+        run: |
+          if [[ "$GITHUB_REF_NAME" == release/* ]]; then test "$GITHUB_REF_NAME" = "release/$VERSION"; fi
+          grep -F "SDL_SetAppMetadata(\"Pokémon X\", \"$VERSION\"," ports/macos/launcher.cpp
+          brew install cmake ninja shaderc vulkan-headers
+          ./ports/macos/build.sh 'base/Pokémon X.app'
+          cmake --build .build/macos-arm64
+          ctest --test-dir .build/macos-arm64 --output-on-failure --timeout 90
+
+      - name: Sign, package and inspect the extracted ARM64 app
+        run: |
+          ./ports/macos/package.sh "$VERSION" "$BUILD_NUMBER"
+          zip="dist/Pokemon-X-macOS-ARM64-$VERSION.zip"
+          ditto -x -k "$zip" verify
+          app="verify/Pokémon X.app"
+          codesign --verify --deep --strict "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
+          for binary in player xy_launcher 3dsrecomp; do
+            exe="$app/Contents/MacOS/$binary"
+            test -x "$exe"
+            lipo "$exe" -verify_arch arm64
+            otool -L "$exe"
+            if otool -L "$exe" | grep -Eq '/(opt/homebrew|usr/local|Users/runner)/'; then
+              echo "Non-portable dependency in $binary"
+              exit 1
+            fi
+          done
+          shasum -a 256 "$zip"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-arm64
+          path: dist/Pokemon-X-macOS-ARM64-*.zip
+          compression-level: 0
+          if-no-files-found: error

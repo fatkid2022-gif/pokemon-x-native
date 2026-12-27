@@ -77,6 +77,21 @@ try {
     if ($slot -ne 2) { throw 'Wrong slot for new profile' }
     Assert-ShinyDenominator (Join-Path $root 'profiles\slot-2\player.toml') 0
 
+    # Toggle VSync in the WPF settings and prepare a slot that has its own TOML.
+    $window.FindName('SettingsTab').IsChecked = $true
+    foreach ($option in @('VSyncOn', 'VSyncOff', 'VSyncOn')) {
+        $window.FindName($option).IsChecked = $true
+        $expected = if ($option -eq 'VSyncOn') { 'true' } else { 'false' }
+        $slotConfig = $prepare.Invoke($profiles, @(2))
+        foreach ($file in @((Join-Path $root 'player.toml'), $slotConfig)) {
+            $lines = [IO.File]::ReadAllLines($file)
+            if (@($lines -match '^vsync\s*=').Count -ne 1 -or $lines -notcontains "vsync = $expected" -or $lines -notcontains 'between = true') {
+                throw "Incorrect display settings after $option in $file"
+            }
+        }
+    }
+    $window.FindName('PartiesTab').IsChecked = $true
+
     # Load a randomized slot from the older roll-based format without running ZX.
     $random = Join-Path $root 'profiles\slot-3'
     [void][IO.Directory]::CreateDirectory($random)

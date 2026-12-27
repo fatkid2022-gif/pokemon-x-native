@@ -17,6 +17,7 @@
 // this one shows the frames the GPU hands over, one a vertical blank.
 
 #include "port_ui.h"
+#include "input.h"
 #include "layouts.h"
 #include "scenes.h"
 #include "settings.h"
@@ -196,21 +197,7 @@ float resolution_scale(const Settings &s, bool both, int window_width, int windo
     return std::clamp(std::min(width / top_width(s), height / (both ? 480.0f : 240.0f)), 1.0f, 8.0f);
 }
 
-// the bindings, resolved from their names: a scancode and a gamepad button
-// for each of the settings' buttons
-struct Bindings {
-    SDL_Scancode keys[std::size(frontend::BUTTONS)];
-    SDL_GamepadButton pad[std::size(frontend::BUTTONS)];
-
-    void resolve(const Settings &s) {
-        for (size_t i = 0; i < std::size(frontend::BUTTONS); i++) {
-            auto k = s.keys.find(frontend::BUTTONS[i].name);
-            keys[i] = k == s.keys.end() ? SDL_SCANCODE_UNKNOWN : SDL_GetScancodeFromName(k->second.c_str());
-            auto p = s.pad.find(frontend::BUTTONS[i].name);
-            pad[i] = p == s.pad.end() ? SDL_GAMEPAD_BUTTON_INVALID : SDL_GetGamepadButtonFromString(p->second.c_str());
-        }
-    }
-};
+using frontend::Bindings;
 
 int fail(const std::string &message) {
     std::fprintf(stderr, "%s\n", message.c_str());
@@ -798,10 +785,10 @@ int main(int argc, char **argv) {
     overlay.menu = port_menu.get();
     Tally tally(config_file);
 
-    // the game on a thread of its own; this one keeps the window, reads the
-    // input and shows the frames, so none of it stops the game
+    // The window thread owns SDL. The game samples its latest state once
+    // per guest refresh, without waiting for a host presentation.
     std::mutex input_lock;
-    Input input;
+    frontend::InputLatch input;
     std::atomic<bool> quit{false};
     // RUNTIME_PLAY_SPEED is a starting speed for the replay and performance checks.
     unsigned speed = 1;
@@ -870,6 +857,14 @@ int main(int argc, char **argv) {
         uint64_t next_speed_blank = 0;
         unsigned next_replay_speed = 0;
         bool speed_pending = bool(replay_speed >> next_speed_blank >> next_replay_speed);
+        bool replaying = false;
+        handlers.sample_input = [&] {
+            if (!replaying) {
+                std::lock_guard g(input_lock);
+                handlers.input = input.take();
+            }
+            recorder.take(handlers.vblanks, handlers.input);
+        };
         system.run([&] {
             if (unsigned rate = requested_speed.load(std::memory_order_relaxed); rate != game_speed) {
                 system.set_clock_speed(rate);
@@ -886,10 +881,6 @@ int main(int argc, char **argv) {
                                 (unsigned long long)handlers.vblanks, (unsigned long long)handlers.dsp_frames);
                     std::fflush(stdout);
                 }
-            }
-            {
-                std::lock_guard g(input_lock);
-                handlers.input = input;
             }
             // local (tests): RUNTIME_PLAY_INPUT=<recording> plays a recording's input
             // (the format above, as boot's RUNTIME_REPLAY) in the player itself, and
@@ -918,7 +909,8 @@ int main(int argc, char **argv) {
                         }
                     }
                 }
-                if (!steps.empty()) {
+                replaying = !steps.empty();
+                if (replaying) {
                     const size_t next_before = next;
                     while (next < steps.size() && steps[next].frame <= handlers.vblanks) current = steps[next++];
                     if (next != next_before && SDL_getenv("RUNTIME_LATPROBE"))
@@ -931,7 +923,6 @@ int main(int argc, char **argv) {
                 }
                 if (stop_at && handlers.vblanks >= stop_at) quit = true;
             }
-            recorder.take(handlers.vblanks, handlers.input);
             if (!cheats_on.empty() && handlers.vblanks != cheat_blank) {
                 cheat_blank = handlers.vblanks;
                 std::vector<bool> on;
@@ -968,6 +959,7 @@ int main(int argc, char **argv) {
             }
             return quit.load(std::memory_order_relaxed);
         });
+        handlers.sample_input = {};
         quit = true;
     });
 
@@ -1002,54 +994,17 @@ int main(int argc, char **argv) {
     // one was and the other way round; pressed again, back
     bool swapped = false, l2_held = false;
     auto next_fast_present = std::chrono::steady_clock::time_point{};
-    while (!quit) {
-        // local: paced, the refresh the last frame went to began: from here the
-        // newest input and frame go to the next one
-        if (settings.video.vsync) presenter.wait_shown();
-        if (speed != 1) {
-            const auto *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
-            if (!settings.video.vsync || !presenter.paced() || (mode && mode->refresh_rate > 75.0f)) {
-                constexpr auto interval = std::chrono::nanoseconds(1000000000 / 60);
-                const auto now = std::chrono::steady_clock::now();
-                if (next_fast_present < now - interval) next_fast_present = now;
-                if (next_fast_present > now)
-                    SDL_DelayPrecise(std::chrono::duration_cast<std::chrono::nanoseconds>(next_fast_present - now).count());
-                next_fast_present += interval;
-            }
-        } else {
-            next_fast_present = {};
-        }
-        // local: the depth fits the GPU (tools/patch_pace2.py): refreshes missed
-        // (3 in a second) let one more present be on its way; back once the GPU
-        // was under 45 % busy for 3 seconds. RUNTIME_PACE_DEPTH=0/1 fixed
-        if (settings.video.vsync && presenter.paced()) {
-            static const char *fixed_depth = SDL_getenv("RUNTIME_PACE_DEPTH");
-            static auto last_shown = std::chrono::steady_clock::now(), second_at = last_shown;
-            static int late = 0, calm = 0;
-            static double gpu_before = vulkan.stats.gpu_seconds;
-            static const bool tell_depth = SDL_getenv("RUNTIME_LATPROBE") != nullptr;
-            const auto at = std::chrono::steady_clock::now();
-            if (std::chrono::duration<double>(at - last_shown).count() > 1.5 / 59.83) late++;
-            last_shown = at;
-            const double span = std::chrono::duration<double>(at - second_at).count();
-            if (fixed_depth) {
-                presenter.set_depth(std::atoi(fixed_depth) > 0 ? 1 : 0);
-            } else if (span >= 1.0) {
-                const double gpu_now = vulkan.stats.gpu_seconds, busy = (gpu_now - gpu_before) / span;
-                gpu_before = gpu_now;
-                calm = busy < 0.45 ? calm + 1 : 0;
-                int depth = presenter.depth();
-                if (depth == 0 && late >= 3) depth = 1, calm = 0;
-                else if (depth == 1 && calm >= 3) depth = 0;
-                if (depth != presenter.depth()) {
-                    if (tell_depth) std::printf("pace depth %d (late %d, gpu %.0f %%)\n", depth, late, busy * 100);
-                    presenter.set_depth(depth);
-                }
-                late = 0, second_at = at;
-            }
-        }
+    // local (tests): RUNTIME_LATPROBE=1, when the input changes and the pictures after it
+    const bool latprobe = SDL_getenv("RUNTIME_LATPROBE") != nullptr;
+    double latprobe_until = 0;
+    auto latprobe_wall = [] { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); };
+    bool scan_gamepads = true;
+    int window_w = 0, window_h = 0; // in its points, for the touch controls
+    auto focused = [&] { return ON_PHONE || (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS); };
+    auto poll_input = [&] {
         SDL_Event event;
-        int window_w = 0, window_h = 0; // in its points, for the touch controls
+        Input edges;
+        bool reset = false;
         SDL_GetWindowSize(window, &window_w, &window_h);
         if (replay_speed_file) {
             const unsigned rate = replay_speed_request.exchange(0, std::memory_order_relaxed);
@@ -1060,10 +1015,14 @@ int main(int argc, char **argv) {
         }
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_EVENT_QUIT) quit = true;
+            if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST) reset = true, edges = {};
             if (event.type == SDL_EVENT_GAMEPAD_ADDED && !gamepad) gamepad = SDL_OpenGamepad(event.gdevice.which);
             if (event.type == SDL_EVENT_GAMEPAD_REMOVED && gamepad && SDL_GetGamepadID(gamepad) == event.gdevice.which) {
                 SDL_CloseGamepad(gamepad);
                 gamepad = nullptr;
+                scan_gamepads = reset = true;
+                edges = {};
+                speed_controls.gamepad(nullptr, false);
             }
             // a gamepad hides the controls on the screen, until none is left
             if (touch.menu_button && (event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED))
@@ -1085,44 +1044,57 @@ int main(int argc, char **argv) {
                 (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK)) {
                 panel_wanted = !panel_wanted;
             }
-            if (!overlay.open && event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.windowID == SDL_GetWindowID(window)) {
+            if (!overlay.open && focused() && event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.windowID == SDL_GetWindowID(window)) {
                 if (unsigned rate = speed_controls.keyboard(event.key.scancode)) {
                     set_speed(rate);
                     waiting.clear();
                     continue;
                 }
+                bindings.press(edges, event.key.scancode, SDL_GAMEPAD_BUTTON_INVALID);
+            }
+            if ((event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) &&
+                gamepad && event.gbutton.which == SDL_GetGamepadID(gamepad)) {
+                if (unsigned rate = speed_controls.event(event.gbutton, !overlay.open && focused())) {
+                    set_speed(rate);
+                    waiting.clear();
+                }
+                const auto button = SDL_GamepadButton(event.gbutton.button);
+                if (speed_controls.game_button(button))
+                    bindings.press(edges, SDL_SCANCODE_UNKNOWN, button);
             }
             overlay.event(event);
+            if (overlay.open) reset = true, edges = {};
         }
         if (touch.menu()) overlay.open = !overlay.open;
         // a gamepad there already, or plugged in while the setup screen took
         // the events: the first one
-        if (!gamepad) {
+        if (!gamepad && scan_gamepads) {
+            scan_gamepads = false;
             int count = 0;
             if (SDL_JoystickID *pads = SDL_GetGamepads(&count)) {
                 if (count > 0) gamepad = SDL_OpenGamepad(pads[0]);
                 SDL_free(pads);
             }
         }
-        bool pad_focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
-        if (unsigned rate = speed_controls.gamepad(gamepad, !overlay.open && pad_focused)) {
+        const bool active = !overlay.open && focused();
+        if (unsigned rate = speed_controls.gamepad(gamepad, active)) {
             set_speed(rate);
             waiting.clear();
         }
         {
             auto at = std::chrono::steady_clock::now();
-            pointer.update(overlay.open ? nullptr : gamepad, std::chrono::duration<float>(at - pointer_at).count());
+            pointer.update(active ? gamepad : nullptr, std::chrono::duration<float>(at - pointer_at).count());
             pointer_at = at;
             // pointing wants the bottom screen: the panel comes out
             if (pointer.moved && settings.video.layout == "single") panel_wanted = true;
             // half pressed swaps, let go below a quarter before the next
-            const int l2 = gamepad && !overlay.open ? SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) : 0;
+            const int l2 = gamepad && active ? SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) : 0;
             if (!l2_held && l2 > 16000) swapped = !swapped, l2_held = true;
             else if (l2 < 8000) l2_held = false;
         }
         // none while the overlay is open; the port's UI takes what it moves on
         if (port_ui) port_ui->frame();
-        Input now = overlay.open ? Input{} : read_input(bindings, speed_controls, gamepad, window, shown_view, pointer, port_ui.get(), touch);
+        Input now = active ? read_input(bindings, speed_controls, gamepad, window, shown_view, pointer, port_ui.get(), touch) : Input{};
         if (port_ui) {
             auto at = std::chrono::steady_clock::now();
             float seconds = std::chrono::duration<float>(at - ui_at).count(), bx, by;
@@ -1132,12 +1104,9 @@ int main(int argc, char **argv) {
         }
         {
             std::lock_guard g(input_lock);
-            input = now;
+            if (reset || !active) input = {};
+            if (active) input.publish(now, edges);
         }
-        // local (tests): RUNTIME_LATPROBE=1, when the input changes and the pictures after it
-        static const bool latprobe = SDL_getenv("RUNTIME_LATPROBE") != nullptr;
-        static double latprobe_until = 0;
-        auto latprobe_wall = [] { return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(); };
         if (latprobe) {
             static uint32_t last_buttons = 0;
             static int last_x = 0, last_y = 0;
@@ -1150,10 +1119,73 @@ int main(int argc, char **argv) {
                 last_buttons = now.buttons, last_x = cx, last_y = cy;
             }
         }
+    };
+    VulkanPresenter::Pump pump;
+    if (!ON_PHONE) pump = poll_input;
+    bool submitted = false;
+    double display_age = 0;
+    while (!quit) {
+        const bool waited = submitted && settings.video.vsync;
+        submitted = false;
+        if (waited) {
+            presenter.wait_shown(pump);
+            if (presenter.paced() && showing.arrived > 0) {
+                const auto now = std::chrono::steady_clock::now().time_since_epoch();
+                display_age = (std::chrono::duration<double>(now).count() - showing.arrived) * 1000;
+            }
+        }
+        if (speed != 1) {
+            const auto *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+            if (!settings.video.vsync || !presenter.paced() || (mode && mode->refresh_rate > 75.0f)) {
+                constexpr auto interval = std::chrono::nanoseconds(1000000000 / 60);
+                const auto now = std::chrono::steady_clock::now();
+                if (next_fast_present < now - interval) next_fast_present = now;
+                while (next_fast_present > std::chrono::steady_clock::now() && speed != 1 && !quit) {
+                    const auto left = next_fast_present - std::chrono::steady_clock::now();
+                    if (left <= std::chrono::milliseconds(2)) {
+                        if (left.count() > 0) SDL_DelayPrecise(std::chrono::duration_cast<std::chrono::nanoseconds>(left).count());
+                        break;
+                    }
+                    SDL_Delay(2);
+                    poll_input();
+                }
+                next_fast_present += interval;
+            }
+        } else {
+            next_fast_present = {};
+        }
+        // Allow one extra present only when missed refreshes coincide with
+        // GPU load. A one-off CPU stall shouldn't add latency for seconds.
+        if (waited && presenter.paced()) {
+            static const char *fixed_depth = SDL_getenv("RUNTIME_PACE_DEPTH");
+            static auto last_shown = std::chrono::steady_clock::now(), second_at = last_shown;
+            static int late = 0, calm = 0;
+            static double gpu_before = vulkan.stats.gpu_seconds;
+            static const bool tell_depth = SDL_getenv("RUNTIME_LATPROBE") != nullptr;
+            const auto at = std::chrono::steady_clock::now();
+            if (std::chrono::duration<double>(at - last_shown).count() > 1.5 / 59.83) late++;
+            last_shown = at;
+            const double span = std::chrono::duration<double>(at - second_at).count();
+            if (fixed_depth) {
+                presenter.set_depth(std::atoi(fixed_depth) > 0 ? 1 : 0);
+            } else if (span >= 1.0) {
+                const double gpu_now = vulkan.stats.gpu_seconds, busy = (gpu_now - gpu_before) / span;
+                gpu_before = gpu_now;
+                calm = busy < 0.45 ? calm + 1 : 0;
+                int depth = presenter.depth();
+                if (depth == 0 && late >= 3 && busy >= 0.45) depth = 1, calm = 0;
+                else if (depth == 1 && calm >= 3) depth = 0;
+                if (depth != presenter.depth()) {
+                    if (tell_depth) std::printf("pace depth %d (late %d, gpu %.0f %%)\n", depth, late, busy * 100);
+                    presenter.set_depth(depth);
+                }
+                late = 0, second_at = at;
+            }
+        }
+        poll_input();
 
-        // the frames the GPU finished, a vertical blank's pictures each
-        // blank, shown in order; two blanks' waiting at most (a screen
-        // refreshing slower than the game's 59.83 Hz), the older ones skipped
+        // Keep only the newest blank, including all its high-refresh parts.
+        // An older queued blank adds a full refresh to every input after a stall.
         const int parts = speed == 1 ? between_parts(settings, window) : 0;
         vulkan.between = parts;
         for (Frame f; handlers.gpu->next_frame(f);) {
@@ -1166,7 +1198,7 @@ int main(int argc, char **argv) {
         static const bool slow_told = SDL_getenv("RUNTIME_SLOW") != nullptr;
         static const auto slow_start = std::chrono::steady_clock::now();
         auto slow_at = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - slow_start).count(); };
-        while (waiting.size() > 2 * size_t(std::max(parts, 1))) {
+        while (!waiting.empty() && waiting.front().number != waiting.back().number) {
             if (slow_told) std::printf("a frame skipped at %.1f s (blank %llu, %zu waiting)\n", slow_at(), (unsigned long long)waiting.front().number, waiting.size());
             waiting.pop_front();
         }
@@ -1180,6 +1212,12 @@ int main(int argc, char **argv) {
             }
         }
         bool fresh = !waiting.empty();
+        // A duplicate can occupy the next refresh just before the real
+        // picture arrives. Let the display repeat it and keep polling.
+        if (!fresh && !overlay.open && (!settings.video.vsync || speed == 1)) {
+            SDL_Delay(1);
+            continue;
+        }
         if (slow_told && !fresh && settings.video.vsync && handlers.vblanks > 0)
             std::printf("nothing new for a refresh at %.1f s (blank %llu)\n", slow_at(), (unsigned long long)handlers.vblanks);
         if (fresh) {
@@ -1187,8 +1225,7 @@ int main(int argc, char **argv) {
             waiting.pop_front();
             dump.take(showing);
         }
-        // the game's blanks at the display's own rate, a picture kept waiting: none left when
-        // this one was taken, the game a little faster; two, a little slower
+        // Align the game's blanks with the display without keeping a frame in reserve.
         if (speed == 1 && settings.video.vsync && !std::getenv("RUNTIME_NO_DISPLAY_SYNC")) {
             const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
             double hz = mode && mode->refresh_rate > 0 ? mode->refresh_rate : 60.0;
@@ -1197,26 +1234,30 @@ int main(int argc, char **argv) {
                 // local: paced, the game's clock set by when its frames come: each
                 // a few ms before the refresh takes it (the target grows with how
                 // much they wander), none kept in reserve a whole refresh
-                static double integral = 0, mean_age = 0, wander = 2, fixed_target = -1;
+                static double integral = 0, previous_age = 0, wander = 2, fixed_target = -1;
                 static int told = 0;
                 static double sum_age = 0, sum_target = 0;
                 static int n_age = 0, misses = 0;
                 if (fixed_target < 0) fixed_target = SDL_getenv("RUNTIME_PACE_MS") ? std::atof(SDL_getenv("RUNTIME_PACE_MS")) : 0;
-                const double now_s = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
                 double trim;
-                double target = fixed_target > 0 ? fixed_target : std::clamp(2.0 + 3.0 * wander, 3.0, 12.0);
-                if (!fresh) {
-                    trim = 0.003; // nothing came: the game a little sooner
+                double target = fixed_target > 0 ? fixed_target : std::clamp(5.0 + 2.0 * wander, 6.0, 12.0);
+                if (!fresh || display_age > 35) {
+                    trim = integral = previous_age = 0;
                     misses++;
                 } else {
-                    const double age = showing.arrived > 0 ? (now_s - showing.arrived) * 1000.0 : target;
-                    if (waiting.empty() && age < 40) {
-                        wander = 0.98 * wander + 0.02 * std::abs(age - mean_age);
-                        mean_age = 0.98 * mean_age + 0.02 * age;
+                    // Measure the last picture after present-wait. Timing the
+                    // next one here instead used to budget a whole extra refresh.
+                    const double age = display_age > 0 ? display_age : target;
+                    if (waiting.empty()) {
+                        if (previous_age > 0)
+                            wander = 0.98 * wander + 0.02 * std::abs(age - previous_age);
+                        previous_age = age;
                     }
                     const double err = age - target; // over 0: it waited longer than it needs
-                    integral = std::clamp(integral + 0.000002 * err, -0.002, 0.002);
-                    trim = -(0.00015 * err + integral);
+                    // Bound long-term drift so a late frame doesn't push the
+                    // next ones through the refresh deadline in the other direction.
+                    integral = std::clamp(integral + 0.0000003 * err, -0.00035, 0.00035);
+                    trim = -(0.00055 * err + integral);
                     sum_age += age, sum_target += target, n_age++;
                 }
                 trim = std::clamp(trim, -0.004, 0.004);
@@ -1228,16 +1269,8 @@ int main(int argc, char **argv) {
                     told = 0, sum_age = 0, sum_target = 0, n_age = 0, misses = 0;
                 }
             } else if (std::abs(hz - 59.83) < 1.5) {
-                const size_t left = waiting.size();
-                const double trim = left == 0 ? 0.002 : left >= 2 ? -0.002 : 0.0;
-                handlers.vblank_ticks.store(uint64_t(double(CPU_CLOCK_HZ) / hz * (1.0 - trim)), std::memory_order_relaxed);
+                handlers.vblank_ticks.store(uint64_t(double(CPU_CLOCK_HZ) / hz), std::memory_order_relaxed);
             }
-        }
-        if (fresh) {
-        } else if (!settings.video.vsync && !overlay.open) {
-            // nothing new, and no refresh to wait for
-            SDL_Delay(1);
-            continue;
         }
 
         // the screens straight from the GPU, the overlay over them at the
@@ -1365,7 +1398,8 @@ int main(int argc, char **argv) {
         }
         const auto latprobe_before = std::chrono::steady_clock::now();
         presenter.present(fresh ? &showing : nullptr, view,
-                          [](VkCommandBuffer cmd) { ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd); });
+                          [](VkCommandBuffer cmd) { ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), cmd); }, pump);
+        submitted = true;
         if (latprobe && fresh) {
             const double w = latprobe_wall();
             if (w < latprobe_until)

@@ -65,10 +65,13 @@ public:
 
     // shows frame (null: the last one again) in the window, then overlay
     // records onto it (inside its rendering)
-    void present(const Frame *frame, const View &view, const std::function<void(VkCommandBuffer)> &overlay);
+    // Pump input on the window thread while the driver waits for a refresh.
+    using Pump = std::function<void()>;
+    void present(const Frame *frame, const View &view, const std::function<void(VkCommandBuffer)> &overlay,
+                 const Pump &pump = {});
     // local: with vsync and VK_KHR_present_wait, waits until the last frame
     // presented is on the screen (a refresh just began); paced(): it does
-    void wait_shown();
+    void wait_shown(const Pump &pump = {});
     bool paced() const { return paced_; }
     // local: how many presents may still be on their way when wait_shown
     // returns (0: the last one is on the screen; 1: the one before it)

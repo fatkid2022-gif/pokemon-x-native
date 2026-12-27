@@ -52,6 +52,7 @@ internal sealed class GameSettings
     internal static readonly Binding[][] Groups = { Circle, DPad, Buttons, Speed };
 
     internal readonly bool Between;
+    internal readonly bool VSync;
     internal readonly string Resolution;
     internal readonly Dictionary<string, string> Keys = new Dictionary<string, string>();
     internal readonly Dictionary<string, string> PadSpeed = new Dictionary<string, string>();
@@ -61,6 +62,8 @@ internal sealed class GameSettings
         var video = TomlSettings.Read(lines, "video");
         string between;
         Between = video.TryGetValue("between", out between) && TomlSettings.ValueWithoutComment(between) == "true";
+        string vsync;
+        VSync = video.TryGetValue("vsync", out vsync) && TomlSettings.ValueWithoutComment(vsync) == "true";
         Resolution = TomlSettings.StringValue(video, "resolution", "native");
 
         var keyboard = TomlSettings.Read(lines, "keyboard");
@@ -77,6 +80,7 @@ internal sealed class GameSettings
         return new Dictionary<string, string>
         {
             { "between", Between ? "true" : "false" },
+            { "vsync", VSync ? "true" : "false" },
             { "resolution", TomlSettings.Quote(Resolution) },
         };
     }

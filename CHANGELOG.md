@@ -2,6 +2,12 @@
 
 ## Windows
 
+### [win-v1.0.7](docs/releases/win-v1.0.7.md) · 27 décembre 2026
+
+- Lecture du clavier et de la manette pendant les attentes Vulkan. Les pressions très courtes et les mouvements rapides du stick sont conservés pour la prochaine lecture du jeu.
+- Affichage de l’image la plus récente après un ralentissement. La logique reste à 30 ticks par seconde, avec interpolation à 60 FPS au choix.
+- Réglage de la VSync dans le lanceur Windows et lecture plus fréquente de la manette dans ses menus.
+
 ### [win-v1.0.6](docs/releases/win-v1.0.6.md) · 22 décembre 2026
 
 - Première préparation intégrée à `Pokemon X.exe` avec sélection du fichier, vérification du titre, progression et annulation.
@@ -25,6 +31,11 @@
 - Le ZIP prépare le jeu localement à partir du dump déchiffré.
 
 ## macOS Apple Silicon
+
+### [mac-v1.0.7](docs/releases/mac-v1.0.7.md) · 27 décembre 2026 · préversion
+
+- Même correction des commandes et de la file d’affichage que sur Windows. Les raccourcis d’accélération et les réglages existants sont conservés.
+- Compilation, tests du moteur et contrôle de la signature du paquet sur un exécuteur macOS ARM64. Les essais en jeu restent à faire sur Mac.
 
 ### [mac-v1.0.5](docs/releases/mac-v1.0.5.md) · 22 décembre 2026 · préversion
 

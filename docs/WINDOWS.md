@@ -2,12 +2,18 @@
 
 ## Jouer
 
-1. Télécharge [Pokemon-X-Windows-x64-1.0.6.zip](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/download/win-v1.0.6/Pokemon-X-Windows-x64-1.0.6.zip) et choisis **Extraire tout**. Utilise un dossier où tu peux écrire, par exemple `C:\Jeux`.
+1. Télécharge [Pokemon-X-Windows-x64-1.0.7.zip](https://github.com/arnaudlegoatdesdev/pokemon-x-native/releases/download/win-v1.0.7/Pokemon-X-Windows-x64-1.0.7.zip) et choisis **Extraire tout**. Utilise un dossier où tu peux écrire, par exemple `C:\Jeux`.
 2. Dans le dossier extrait, ouvre **Pokemon X.exe**. Le ZIP contient les outils de compilation. Tu peux ignorer l’ancien script `Prepare-Game.ps1` si tu l’as encore.
 3. Clique sur **Choisir le fichier du jeu** et sélectionne ta propre copie déchiffrée de Pokémon X (`.3ds` ou `.cxi`). La préparation locale peut prendre plusieurs minutes.
 4. Choisis **Nouvelle partie** ou reprends une sauvegarde. Garde le fichier de jeu à son emplacement. Aux prochains lancements, le menu des parties s’ouvre directement.
 
 Le jeu et les sauvegardes ne sont pas inclus. Le rendu utilise Vulkan. Si la compilation échoue, consulte le fichier local `preparation.log` lorsqu’il est indiqué. Il peut contenir des chemins personnels.
+
+## Réactivité des commandes
+
+Avec la version 1.0.7, commence par garder tes réglages habituels. Le clavier et la manette sont lus pendant les attentes de l’affichage. Dans **Paramètres → Affichage → Synchro verticale (VSync)**, choisis **Désactivée** pour tester le délai sur ta configuration. Si l’image se déchire, réactive-la. Le choix s’applique à toutes les parties. Le réglage 30 ou 60 FPS reste indépendant.
+
+Lorsque Select sert aussi à l’accélération, un appui bref sur Select seul est transmis au relâchement. Cela laisse le temps de faire la combinaison sans envoyer une commande parasite au jeu.
 
 ## Mettre à jour
 

@@ -358,6 +358,15 @@
                   </UniformGrid>
                 </Border>
                 <Border Height="1" Background="{StaticResource Edge}" Margin="0,16" />
+                <TextBlock Text="Synchro verticale (VSync)" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Text="Désactive-la pour réduire le délai des commandes. Réactive-la si l’image se déchire." Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,11" />
+                <Border Style="{StaticResource Segment}">
+                  <UniformGrid Columns="2">
+                    <RadioButton x:Name="VSyncOn" Content="Activée" GroupName="VSync" Style="{StaticResource Choice}" />
+                    <RadioButton x:Name="VSyncOff" Content="Désactivée" GroupName="VSync" Style="{StaticResource Choice}" />
+                  </UniformGrid>
+                </Border>
+                <Border Height="1" Background="{StaticResource Edge}" Margin="0,16" />
                 <TextBlock Text="Résolution" FontSize="16" FontWeight="SemiBold" />
                 <TextBlock x:Name="ResolutionDetails" Text="Résolution de rendu du jeu." Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,11" />
                 <Border Style="{StaticResource Segment}">

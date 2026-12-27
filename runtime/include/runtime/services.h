@@ -96,6 +96,7 @@ public:
     Gpu *gpu = nullptr;
     // read at each vertical blank
     Input input;
+    std::function<void()> sample_input; // optional live frontend, immediately before HID
     // the sound the DSP made, for the frontend to play
     Audio audio;
     bool realtime_audio = false; // keep the DSP at host speed during fast-forward

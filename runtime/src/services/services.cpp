@@ -351,6 +351,7 @@ void Services::tick(System &system) {
             gsp_.next_vblank = std::max(gsp_.next_vblank + FRAME, now);
             gsp_refresh(system);
             gpu->vblank();
+            if (sample_input) sample_input();
             vblanks++;
             hid_update(system);
             gsp_interrupt(system, 2); // top screen

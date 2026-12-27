@@ -84,6 +84,8 @@ internal sealed class SaveMenu
 
         ConnectChoice("Fps30", "between", "false");
         ConnectChoice("Fps60", "between", "true");
+        ConnectChoice("VSyncOn", "vsync", "true");
+        ConnectChoice("VSyncOff", "vsync", "false");
         ConnectChoice("ResolutionNative", "resolution", "'native'");
         ConnectChoice("Resolution1080", "resolution", "'1920x1080'");
 
@@ -638,6 +640,8 @@ internal sealed class SaveMenu
             settings = profiles.ReadSettings();
             Find<RadioButton>("Fps30").IsChecked = !settings.Between;
             Find<RadioButton>("Fps60").IsChecked = settings.Between;
+            Find<RadioButton>("VSyncOn").IsChecked = settings.VSync;
+            Find<RadioButton>("VSyncOff").IsChecked = !settings.VSync;
             Find<RadioButton>("ResolutionNative").IsChecked = settings.Resolution == "native";
             Find<RadioButton>("Resolution1080").IsChecked = settings.Resolution == "1920x1080";
             Find<TextBlock>("ResolutionDetails").Text = settings.Resolution == "native" || settings.Resolution == "1920x1080"
