@@ -7,7 +7,7 @@ on:
     paths: ['runtime/**', 'ports/macos/**', '.github/workflows/macos.yml']
 
 permissions:
-  contents: read
+  contents: write # Attach a ZIP to a matching draft. No automatic publication.
 
 jobs:
   package:
@@ -64,7 +64,15 @@ jobs:
           done
           shasum -a 256 "$zip"
 
+      - name: Stage a requested release draft
+        id: draft
+        if: startsWith(github.ref, 'refs/heads/release/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/stage-draft.sh mac dist/Pokemon-X-macOS-ARM64-*.zip
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.draft.outputs.staged != 'true'
         with:
           name: macos-arm64
           path: dist/Pokemon-X-macOS-ARM64-*.zip

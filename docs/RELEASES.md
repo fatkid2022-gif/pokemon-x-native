@@ -8,6 +8,14 @@ Sur Windows, mets à jour les versions d’assembly dans `ports/windows/Launcher
 
 Le [workflow macOS ARM64](../.github/workflows/macos.yml) peut aussi générer le ZIP depuis une branche `release/*` qui modifie le runtime, le port Mac ou le workflow. Mets à jour `VERSION` et `BUILD_NUMBER` dans le workflow en même temps que le lanceur. Il vérifie l’archive de référence, recompile les trois exécutables et teste le moteur. Récupère l’artefact `macos-arm64` du commit à publier. Vérifie le SHA-256 du ZIP au regard du journal de compilation avant de le joindre à la préversion.
 
+### Dépôt direct dans un brouillon
+
+Pour éviter de consommer le quota de stockage des artefacts Actions, crée un brouillon pour le SHA complet de la branche `release/*` dès son envoi, avant la fin des tests. Par exemple, utilise `gh release create win-v1.0.7 --draft --target "$(git rev-parse HEAD)" --title "Windows x64 1.0.7" --notes-file docs/releases/win-v1.0.7.md`. Sur Mac, adapte le tag, le titre et les notes puis ajoute `--prerelease --latest=false`.
+
+Les workflows peuvent joindre un ZIP au brouillon de la même version si son SHA correspond. Ils ne remplacent aucun fichier existant et ne publient rien automatiquement. Sans brouillon correspondant, le ZIP est envoyé comme artefact Actions. Pour publier un brouillon, télécharge et vérifie son ZIP, pousse le tag du commit contrôlé puis utilise `gh release edit <tag> --draft=false`. Réserve les commandes de création ci-dessous au cas où la release n’existe pas encore.
+
+### Publication à partir des artefacts
+
 ```bash
 git tag win-v1.0.7
 git push origin win-v1.0.7

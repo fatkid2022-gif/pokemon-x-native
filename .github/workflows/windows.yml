@@ -6,7 +6,7 @@ on:
     branches: ['release/*']
 
 permissions:
-  contents: read
+  contents: write # Attach a ZIP to a matching draft. No automatic publication.
 
 jobs:
   package:
@@ -101,7 +101,16 @@ jobs:
         shell: powershell
         run: ./ports/windows/Test-Portable.ps1 -Archive (Get-Item dist/*.zip).FullName
 
+      - name: Stage a requested release draft
+        id: draft
+        if: startsWith(github.ref, 'refs/heads/release/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/stage-draft.sh win dist/Pokemon-X-Windows-x64-*.zip
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.draft.outputs.staged != 'true'
         with:
           name: windows-x64
           path: dist/Pokemon-X-Windows-x64-*.zip

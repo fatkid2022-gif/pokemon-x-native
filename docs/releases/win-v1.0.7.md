@@ -16,4 +16,6 @@ Pour une première installation, extrais tout le ZIP, ouvre **Pokemon X.exe** et
 
 Tests du moteur et du lanceur, essais sous Windows 11 en 1080p avec interpolation et VSync, parcours d’Illumis, passage de porte et rencontre sauvage sur la Route 2. Le test des commandes utilise des événements clavier simulés et une manette SDL virtuelle. Le délai réel dépend aussi de la manette, de sa connexion, de l’écran et de la scène.
 
+Sur un écran 60 Hz, trois séries alternées des deux versions ont mesuré le temps entre l’envoi de la commande et la première lecture par le service d’entrée du jeu. Pour 240 appuis de 42 ms sur la manette virtuelle, la moyenne passe de **17,6 à 9,7 ms**. Sur 144 appuis de 7 ms, le jeu en a reçu **58 en 1.0.6 et 144 en 1.0.7**, au clavier comme à la manette. Ces mesures en local excluent la connexion physique et le temps d’affichage. La perte de focus annule les commandes en attente.
+
 La logique du jeu reste à 30 ticks par seconde. Plusieurs pressions identiques reçues avant une même lecture peuvent compter pour une seule. Si Select sert de modificateur d’accélération, un appui bref sur Select seul est transmis au relâchement.
